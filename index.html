@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LPG Tank Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg-primary: #ffffff;
+    --bg-secondary: #f5f5f3;
+    --bg-tertiary: #eeede9;
+    --text-primary: #1a1a18;
+    --text-secondary: #73726c;
+    --text-tertiary: #a09f99;
+    --border: rgba(0,0,0,0.12);
+    --border-md: rgba(0,0,0,0.2);
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --blue: #185FA5;
+    --blue-light: #E6F1FB;
+    --blue-dark: #0C447C;
+    --green: #3B6D11;
+    --green-light: #EAF3DE;
+    --amber: #854F0B;
+    --amber-light: #FAEEDA;
+    --red: #791F1F;
+    --red-light: #FCEBEB;
+    --red-mid: #E24B4A;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-primary: #1e1e1c;
+      --bg-secondary: #2a2a27;
+      --bg-tertiary: #242421;
+      --text-primary: #e8e6de;
+      --text-secondary: #9c9a92;
+      --text-tertiary: #6b6a64;
+      --border: rgba(255,255,255,0.1);
+      --border-md: rgba(255,255,255,0.18);
+      --blue-light: #0c2a47;
+      --green-light: #1a2e0a;
+      --amber-light: #2e1f05;
+      --red-light: #2e0f0f;
+    }
+  }
+  body {
+    font-family: 'Georgia', 'Times New Roman', serif;
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    min-height: 100vh;
+    padding: 24px 16px;
+  }
+  .container { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .app-header { display: flex; justify-content: space-between; align-items: flex-start; }
+  .app-title { font-size: 22px; font-weight: normal; letter-spacing: -0.3px; color: var(--text-primary); }
+  .app-subtitle { font-size: 12px; color: var(--text-secondary); margin-top: 3px; font-family: 'Courier New', monospace; }
+  .card {
+    background: var(--bg-primary);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+  }
+  .metric { background: var(--bg-secondary); border-radius: var(--radius-md); padding: .875rem 1rem; text-align: center; }
+  .metric-label { font-size: 10px; color: var(--text-secondary); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .06em; font-family: 'Courier New', monospace; }
+  .metric-value { font-size: 22px; font-weight: normal; color: var(--text-primary); line-height: 1.2; letter-spacing: -0.5px; }
+  .metric-sub { font-size: 11px; color: var(--text-secondary); margin-top: 3px; font-family: 'Courier New', monospace; }
+  .section-label { font-size: 10px; font-weight: normal; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .07em; margin-bottom: 12px; font-family: 'Courier New', monospace; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 0.5px solid var(--border); font-size: 13px; }
+  .row:last-child { border-bottom: none; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-family: 'Courier New', monospace; letter-spacing: .02em; }
+  .badge-ok { background: var(--green-light); color: var(--green); }
+  .badge-warn { background: var(--amber-light); color: var(--amber); }
+  .badge-danger { background: var(--red-light); color: var(--red); }
+  .badge-info { background: var(--blue-light); color: var(--blue-dark); }
+  .alert { border-radius: var(--radius-md); padding: .75rem 1rem; font-size: 13px; display: flex; align-items: flex-start; gap: 8px; }
+  .alert-warn { background: var(--amber-light); color: var(--amber); border: 0.5px solid #FAC775; }
+  .alert-danger { background: var(--red-light); color: var(--red); border: 0.5px solid #F09595; }
+  .alert-ok { background: var(--green-light); color: var(--green); border: 0.5px solid #C0DD97; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; }
+  .dot-warn { background: #BA7517; }
+  .dot-danger { background: #E24B4A; }
+  .dot-ok { background: #639922; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11px; color: var(--text-secondary); font-family: 'Courier New', monospace; letter-spacing: .02em; }
+  .field input, .field select {
+    background: var(--bg-secondary);
+    border: 0.5px solid var(--border-md);
+    border-radius: var(--radius-md);
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--text-primary);
+    font-family: 'Georgia', serif;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .field input:focus, .field select:focus { border-color: var(--blue); }
+  .field-full { grid-column: 1 / -1; }
+  .btn-primary {
+    background: var(--text-primary);
+    color: var(--bg-primary);
+    border: none;
+    border-radius: var(--radius-md);
+    padding: 10px 18px;
+    font-size: 13px;
+    font-family: 'Courier New', monospace;
+    letter-spacing: .03em;
+    cursor: pointer;
+    width: 100%;
+    margin-top: 6px;
+    transition: opacity 0.15s;
+  }
+  .btn-primary:hover { opacity: 0.8; }
+  .btn-ghost {
+    background: transparent;
+    border: 0.5px solid var(--border-md);
+    border-radius: var(--radius-md);
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-family: 'Courier New', monospace;
+    transition: background 0.15s;
+  }
+  .btn-ghost:hover { background: var(--bg-secondary); }
+  .btn-del {
+    background: transparent;
+    border: 0.5px solid #F09595;
+    border-radius: var(--radius-md);
+    padding: 4px 10px;
+    font-size: 11px;
+    color: var(--red);
+    cursor: pointer;
+    font-family: 'Courier New', monospace;
+    transition: background 0.15s;
+  }
+  .btn-del:hover { background: var(--red-light); }
+  .tab-bar { display: flex; gap: 0; border-bottom: 0.5px solid var(--border); margin-bottom: 16px; }
+  .tab { padding: 8px 14px; font-size: 12px; color: var(--text-secondary); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -0.5px; font-family: 'Courier New', monospace; letter-spacing: .02em; transition: color 0.15s; }
+  .tab:hover { color: var(--text-primary); }
+  .tab.active { color: var(--text-primary); border-bottom-color: var(--text-primary); }
+  .tank-visual { display: flex; justify-content: center; align-items: center; padding: 8px 0; }
+  .settings-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 0.5px solid var(--border); font-size: 13px; gap: 12px; }
+  .settings-row:last-child { border-bottom: none; }
+  .settings-row input { max-width: 110px; background: var(--bg-secondary); border: 0.5px solid var(--border-md); border-radius: var(--radius-md); padding: 7px 10px; font-size: 13px; color: var(--text-primary); font-family: 'Georgia', serif; outline: none; }
+  .settings-row input:focus { border-color: var(--blue); }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+  .msg { font-size: 12px; margin-top: 8px; font-family: 'Courier New', monospace; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="app-header">
+    <div>
+      <div class="app-title">LPG tracker</div>
+      <div class="app-subtitle" id="app-subtitle">Loading…</div>
+    </div>
+    <span id="status-badge"></span>
+  </div>
+
+  <div class="card">
+    <div class="tab-bar">
+      <div class="tab active" onclick="switchTab('dashboard')">Dashboard</div>
+      <div class="tab" onclick="switchTab('log')">Log reading</div>
+      <div class="tab" onclick="switchTab('history')">History</div>
+      <div class="tab" onclick="switchTab('settings')">Settings</div>
+    </div>
+
+    <!-- Dashboard -->
+    <div class="tab-content active" id="tab-dashboard">
+      <div id="alert-box" style="margin-bottom:12px"></div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px">
+        <div class="metric"><div class="metric-label">Current level</div><div class="metric-value" id="m-level">—</div><div class="metric-sub" id="m-liters">—</div></div>
+        <div class="metric"><div class="metric-label">Days remaining</div><div class="metric-value" id="m-days">—</div><div class="metric-sub" id="m-empty-date">—</div></div>
+        <div class="metric"><div class="metric-label">Daily usage</div><div class="metric-value" id="m-daily">—</div><div class="metric-sub" id="m-daily-cost">—</div></div>
+        <div class="metric"><div class="metric-label">Monthly cost</div><div class="metric-value" id="m-monthly">—</div><div class="metric-sub" id="m-annual">—</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:120px 1fr;gap:16px;align-items:start">
+        <div>
+          <div class="section-label">Tank</div>
+          <div class="tank-visual">
+            <svg width="100" height="200" viewBox="0 0 100 200">
+              <defs><clipPath id="tc"><rect x="15" y="10" width="70" height="160" rx="11"/></clipPath></defs>
+              <rect x="15" y="10" width="70" height="160" rx="11" fill="none" stroke="var(--border-md)" stroke-width="1.5"/>
+              <g clip-path="url(#tc)">
+                <rect id="tank-fill" x="15" y="10" width="70" height="160" fill="#B5D4F4"/>
+              </g>
+              <line x1="15" y1="42" x2="85" y2="42" stroke="#E24B4A" stroke-width="0.8" stroke-dasharray="3 3" opacity="0.6"/>
+              <text x="88" y="45" style="font-size:7px;fill:#E24B4A;font-family:monospace">80%</text>
+              <text id="tank-pct-text" x="50" y="97" text-anchor="middle" style="font-size:18px;fill:var(--text-primary);font-family:Georgia,serif">—</text>
+              <text id="tank-l-text" x="50" y="114" text-anchor="middle" style="font-size:9px;fill:var(--text-secondary);font-family:monospace">— L</text>
+              <rect x="15" y="10" width="70" height="160" rx="11" fill="none" stroke="var(--border-md)" stroke-width="1.5"/>
+            </svg>
+          </div>
+        </div>
+        <div>
+          <div class="section-label">Level history</div>
+          <div style="position:relative;width:100%;height:190px"><canvas id="histChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Log -->
+    <div class="tab-content" id="tab-log">
+      <div class="section-label">Log a new reading</div>
+      <div class="form-grid">
+        <div class="field"><label>Date</label><input type="date" id="f-date"></div>
+        <div class="field"><label>Tank level (%)</label><input type="number" id="f-level" min="0" max="100" placeholder="e.g. 45"></div>
+        <div class="field field-full"><label>Price per litre (optional — overrides default)</label><input type="number" id="f-price" step="0.001" placeholder="e.g. 0.627"></div>
+        <div class="field field-full"><label>Note (optional)</label><input type="text" id="f-note" placeholder="e.g. Tank refilled, Cold week"></div>
+      </div>
+      <button class="btn-primary" onclick="logReading()">Save reading</button>
+      <div class="msg" id="log-msg"></div>
+    </div>
+
+    <!-- History -->
+    <div class="tab-content" id="tab-history">
+      <div class="section-label">All readings</div>
+      <div id="history-list"></div>
+    </div>
+
+    <!-- Settings -->
+    <div class="tab-content" id="tab-settings">
+      <div class="section-label">Tank settings</div>
+      <div class="settings-row">
+        <div><div style="font-size:13px">Tank capacity (litres)</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px;font-family:monospace">Total volume of your tank</div></div>
+        <input type="number" id="s-capacity" placeholder="1000">
+      </div>
+      <div class="settings-row">
+        <div><div style="font-size:13px">Default price per litre</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px;font-family:monospace">Used for cost calculations</div></div>
+        <input type="number" id="s-price" step="0.001" placeholder="0.627">
+      </div>
+      <div class="settings-row">
+        <div><div style="font-size:13px">Refill alert threshold (%)</div><div style="font-size:11px;color:var(--text-secondary);margin-top:2px;font-family:monospace">Warn when level drops below</div></div>
+        <input type="number" id="s-alert" placeholder="25">
+      </div>
+      <div class="settings-row">
+        <div><div style="font-size:13px">Currency symbol</div></div>
+        <input type="text" id="s-currency" placeholder="€" style="max-width:60px">
+      </div>
+      <button class="btn-primary" onclick="saveSettings()">Save settings</button>
+      <div class="msg" id="settings-msg"></div>
+      <div style="margin-top:20px;padding-top:16px;border-top:0.5px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="font-size:13px;color:var(--text-secondary)">Clear all readings</div>
+          <button class="btn-del" onclick="clearData()">Clear all</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const STORAGE_KEY = 'lpg-tracker-v1';
+let state = { settings: { capacity: 1000, price: 0.627, alertPct: 25, currency: '€' }, readings: [] };
+let histChartInst = null;
+
+function loadFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) state = JSON.parse(raw);
+  } catch(e) {}
+}
+
+function saveToStorage() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+}
+
+function init() {
+  loadFromStorage();
+  document.getElementById('s-capacity').value = state.settings.capacity;
+  document.getElementById('s-price').value = state.settings.price;
+  document.getElementById('s-alert').value = state.settings.alertPct;
+  document.getElementById('s-currency').value = state.settings.currency;
+  document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
+  render();
+}
+
+function switchTab(name) {
+  const names = ['dashboard','log','history','settings'];
+  names.forEach(t => {
+    document.getElementById('tab-'+t).classList.toggle('active', t===name);
+  });
+  document.querySelectorAll('.tab').forEach((el, i) => {
+    el.classList.toggle('active', names[i]===name);
+  });
+  if (name==='dashboard') renderChart();
+  if (name==='history') renderHistory();
+}
+
+function logReading() {
+  const date = document.getElementById('f-date').value;
+  const level = parseFloat(document.getElementById('f-level').value);
+  const price = parseFloat(document.getElementById('f-price').value) || null;
+  const note = document.getElementById('f-note').value.trim();
+  const msg = document.getElementById('log-msg');
+  if (!date || isNaN(level) || level < 0 || level > 100) {
+    msg.style.color = '#791F1F'; msg.textContent = 'Please enter a valid date and level (0–100).'; return;
+  }
+  state.readings.push({ date, level, price, note });
+  state.readings.sort((a,b) => a.date.localeCompare(b.date));
+  saveToStorage();
+  document.getElementById('f-level').value = '';
+  document.getElementById('f-price').value = '';
+  document.getElementById('f-note').value = '';
+  msg.style.color = '#3B6D11'; msg.textContent = 'Reading saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  render();
+}
+
+function deleteReading(idx) {
+  if (!confirm('Delete this reading?')) return;
+  state.readings.splice(idx, 1);
+  saveToStorage(); render(); renderHistory();
+}
+
+function saveSettings() {
+  state.settings.capacity = parseFloat(document.getElementById('s-capacity').value) || 1000;
+  state.settings.price = parseFloat(document.getElementById('s-price').value) || 0.627;
+  state.settings.alertPct = parseFloat(document.getElementById('s-alert').value) || 25;
+  state.settings.currency = document.getElementById('s-currency').value || '€';
+  saveToStorage(); render();
+  const msg = document.getElementById('settings-msg');
+  msg.style.color = '#3B6D11'; msg.textContent = 'Settings saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+}
+
+function clearData() {
+  if (!confirm('Delete all readings? This cannot be undone.')) return;
+  state.readings = [];
+  saveToStorage(); render(); renderHistory();
+}
+
+function getStats() {
+  const { readings, settings: { capacity, price: defaultPrice } } = state;
+  if (!readings.length) return null;
+  const latest = readings[readings.length - 1];
+  const latestPct = latest.level;
+  const latestL = Math.round(latestPct / 100 * capacity);
+  let dailyL = null, dailyCost = null;
+  if (readings.length >= 2) {
+    const pairs = [];
+    for (let i = 1; i < readings.length; i++) {
+      const prev = readings[i-1], curr = readings[i];
+      const days = (new Date(curr.date) - new Date(prev.date)) / 86400000;
+      if (days > 0) {
+        const used = (prev.level - curr.level) / 100 * capacity;
+        if (used > 0) pairs.push({ used, days });
+      }
+    }
+    if (pairs.length) {
+      const totalUsed = pairs.reduce((s,p) => s+p.used, 0);
+      const totalDays = pairs.reduce((s,p) => s+p.days, 0);
+      dailyL = totalUsed / totalDays;
+      dailyCost = dailyL * (latest.price || defaultPrice);
+    }
+  }
+  const daysLeft = dailyL ? Math.round(latestL / dailyL) : null;
+  const emptyDate = daysLeft ? new Date(new Date(latest.date).getTime() + daysLeft * 86400000) : null;
+  return {
+    latestPct, latestL, dailyL, dailyCost, daysLeft, emptyDate,
+    monthly: dailyCost ? dailyCost * 30.44 : null,
+    annual: dailyCost ? dailyCost * 365.25 : null
+  };
+}
+
+function fmtDate(d) {
+  if (!d) return '—';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function render() {
+  const s = getStats();
+  const cur = state.settings.currency;
+  const latest = state.readings[state.readings.length - 1];
+  document.getElementById('app-subtitle').textContent = latest
+    ? 'Last reading: ' + latest.date + ' · ' + state.settings.capacity + 'L tank'
+    : 'No readings yet — add your first one';
+
+  if (!s) {
+    ['m-level','m-liters','m-days','m-empty-date','m-daily','m-daily-cost','m-monthly','m-annual']
+      .forEach(id => document.getElementById(id).textContent = '—');
+    document.getElementById('status-badge').innerHTML = '<span class="badge badge-info">No data</span>';
+    document.getElementById('alert-box').innerHTML = '<div class="alert alert-ok"><div class="dot dot-ok"></div><div>Add your first reading in the <strong>Log reading</strong> tab to get started.</div></div>';
+    updateTankVisual(0);
+    renderChart();
+    return;
+  }
+
+  document.getElementById('m-level').textContent = s.latestPct + '%';
+  document.getElementById('m-liters').textContent = s.latestL + ' L · ' + Math.round(s.latestL * 0.525) + ' kg';
+  document.getElementById('m-days').textContent = s.daysLeft != null ? '~' + s.daysLeft + ' days' : '—';
+  document.getElementById('m-empty-date').textContent = s.emptyDate ? 'Empty ~' + fmtDate(s.emptyDate) : 'Need 2+ readings';
+  document.getElementById('m-daily').textContent = s.dailyL != null ? s.dailyL.toFixed(1) + ' L/day' : '—';
+  document.getElementById('m-daily-cost').textContent = s.dailyCost != null ? cur + s.dailyCost.toFixed(2) + '/day' : '—';
+  document.getElementById('m-monthly').textContent = s.monthly != null ? cur + Math.round(s.monthly) : '—';
+  document.getElementById('m-annual').textContent = s.annual != null ? 'Est. ' + cur + Math.round(s.annual) + '/yr' : '—';
+
+  const pct = s.latestPct;
+  const alertPct = state.settings.alertPct;
+  let statusHtml, alertHtml;
+  if (pct <= alertPct) {
+    statusHtml = '<span class="badge badge-danger">Low — refill needed</span>';
+    alertHtml = `<div class="alert alert-danger"><div class="dot dot-danger"></div><div>Tank is at <strong>${pct}%</strong> — below your ${alertPct}% alert threshold. Time to order a refill${s.daysLeft ? ' (~' + s.daysLeft + ' days remaining)' : ''}.</div></div>`;
+  } else if (pct <= alertPct + 15) {
+    statusHtml = '<span class="badge badge-warn">Getting low</span>';
+    alertHtml = `<div class="alert alert-warn"><div class="dot dot-warn"></div><div>Tank is at <strong>${pct}%</strong>. Consider scheduling a refill soon${s.daysLeft ? ' (~' + s.daysLeft + ' days remaining)' : ''}.</div></div>`;
+  } else {
+    statusHtml = '<span class="badge badge-ok">Level OK</span>';
+    alertHtml = '';
+  }
+  document.getElementById('status-badge').innerHTML = statusHtml;
+  document.getElementById('alert-box').innerHTML = alertHtml;
+  updateTankVisual(pct);
+  renderChart();
+}
+
+function updateTankVisual(pct) {
+  const h = 160, y0 = 10;
+  const fillH = Math.round(h * pct / 100);
+  const fillY = y0 + h - fillH;
+  const el = document.getElementById('tank-fill');
+  el.setAttribute('y', fillY);
+  el.setAttribute('height', fillH);
+  const col = pct <= state.settings.alertPct ? '#F09595' : pct <= state.settings.alertPct + 15 ? '#FAC775' : '#B5D4F4';
+  el.setAttribute('fill', col);
+  document.getElementById('tank-pct-text').textContent = pct + '%';
+  document.getElementById('tank-l-text').textContent = Math.round(pct / 100 * state.settings.capacity) + ' L';
+}
+
+function renderChart() {
+  const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const textCol = isDark ? '#9c9a92' : '#73726c';
+  const gridCol = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+  const canvas = document.getElementById('histChart');
+  if (!canvas) return;
+  if (histChartInst) { histChartInst.destroy(); histChartInst = null; }
+
+  const readings = state.readings;
+  const alertPct = state.settings.alertPct;
+  const labels = readings.map(r => r.date);
+  const data = readings.map(r => r.level);
+
+  if (readings.length >= 2 && data[data.length - 1] > 0) {
+    const s = getStats();
+    if (s && s.daysLeft) {
+      const last = readings[readings.length - 1];
+      const emptyDate = new Date(new Date(last.date).getTime() + s.daysLeft * 86400000);
+      labels.push(emptyDate.toISOString().split('T')[0] + ' (est.)');
+      data.push(0);
+    }
+  }
+
+  histChartInst = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Level (%)',
+          data,
+          borderColor: '#378ADD',
+          backgroundColor: 'rgba(55,138,221,0.06)',
+          borderWidth: 1.5,
+          pointBackgroundColor: data.map((v,i) => i === data.length-1 && labels[i] && labels[i].includes('est') ? '#E24B4A' : '#378ADD'),
+          pointRadius: 4,
+          fill: true,
+          tension: 0.35
+        },
+        {
+          label: 'Alert threshold',
+          data: labels.map(() => alertPct),
+          borderColor: '#E24B4A',
+          borderWidth: 1,
+          borderDash: [4,4],
+          pointRadius: 0,
+          fill: false
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: ctx => ctx.dataset.label === 'Level (%)'
+              ? ' ' + ctx.parsed.y + '% (' + Math.round(ctx.parsed.y / 100 * state.settings.capacity) + ' L)'
+              : ' Alert: ' + ctx.parsed.y + '%'
+          }
+        }
+      },
+      scales: {
+        y: { min: 0, max: 100, ticks: { color: textCol, font: { size: 10, family: 'Courier New' }, callback: v => v + '%' }, grid: { color: gridCol } },
+        x: { ticks: { color: textCol, font: { size: 10, family: 'Courier New' }, maxRotation: 30 }, grid: { color: gridCol } }
+      }
+    }
+  });
+}
+
+function renderHistory() {
+  const el = document.getElementById('history-list');
+  const readings = [...state.readings].reverse();
+  if (!readings.length) {
+    el.innerHTML = '<div style="font-size:13px;color:var(--text-secondary);padding:8px 0;font-family:monospace">No readings yet.</div>';
+    return;
+  }
+  el.innerHTML = readings.map((r, i) => {
+    const realIdx = state.readings.length - 1 - i;
+    const liters = Math.round(r.level / 100 * state.settings.capacity);
+    const noteHtml = r.note ? `<span style="color:var(--text-secondary);font-size:11px;margin-left:6px;font-family:monospace">${r.note}</span>` : '';
+    const priceHtml = r.price ? `<span class="badge badge-info" style="margin-left:4px">${state.settings.currency}${r.price}/L</span>` : '';
+    return `<div class="row">
+      <div><span style="font-family:monospace;font-size:13px">${r.date}</span>${noteHtml}</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="font-family:monospace;font-size:12px">${r.level}% · ${liters} L${priceHtml}</span>
+        <button class="btn-del" onclick="deleteReading(${realIdx})">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+init();
+</script>
+</body>
+</html>
