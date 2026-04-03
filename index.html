@@ -69,16 +69,43 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--t2);margin-bottom:8px}
 .legend span{display:flex;align-items:center;gap:5px}
 .lsq{width:10px;height:10px;border-radius:2px;flex-shrink:0}
+/* Auth overlay */
+#auth-screen{position:fixed;inset:0;background:var(--bg3);display:flex;align-items:center;justify-content:center;z-index:1000}
+.auth-card{background:var(--bg1);border:0.5px solid var(--bdr);border-radius:var(--r-lg);padding:2rem 1.5rem;width:min(360px,90vw)}
 </style>
 </head>
 <body>
-<div class="wrap">
+
+<!-- AUTH SCREEN -->
+<div id="auth-screen">
+  <div class="auth-card">
+    <div style="font-size:22px;font-weight:normal;color:var(--t1)">LPG tracker</div>
+    <div style="font-size:12px;color:var(--t2);margin-top:3px;margin-bottom:24px;font-family:'Courier New',monospace">Sign in to your account</div>
+    <div class="field" style="margin-bottom:10px">
+      <label>Email</label>
+      <input type="email" id="a-email" placeholder="you@example.com" autocomplete="email">
+    </div>
+    <div class="field" style="margin-bottom:4px">
+      <label>Password</label>
+      <input type="password" id="a-pass" placeholder="••••••••" autocomplete="current-password">
+    </div>
+    <button class="btn" id="btn-signin" onclick="authSignIn()">Sign in</button>
+    <button class="btn" id="btn-register" onclick="authRegister()" style="background:transparent;color:var(--t1);border:0.5px solid var(--bdr2);margin-top:8px">Create account</button>
+    <div id="auth-msg" style="font-size:12px;margin-top:10px;min-height:18px;font-family:'Courier New',monospace"></div>
+  </div>
+</div>
+
+<!-- MAIN APP (hidden until signed in) -->
+<div class="wrap" style="display:none">
   <div style="display:flex;justify-content:space-between;align-items:flex-start">
     <div>
       <div style="font-size:22px;font-weight:normal;color:var(--t1)">LPG tracker</div>
       <div style="font-size:12px;color:var(--t2);margin-top:3px;font-family:'Courier New',monospace" id="app-sub">Loading…</div>
     </div>
-    <span id="status-badge"></span>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span id="status-badge"></span>
+      <button class="btn-sm" id="btn-signout" onclick="authSignOut()">Sign out</button>
+    </div>
   </div>
 
   <div class="card">
@@ -166,129 +193,281 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
   </div>
 </div>
 
-<script>
-const SK='lpg-v2';
-let state={settings:{capacity:1000,price:0.627,alertPct:25,currency:'€',city:'',lat:null,lon:null},readings:[]};
-let charts={};
-let wxCache=null;
+<script type="module">
+// ── SUPABASE CONFIG ── Replace with your project values ──────────────
+const SUPABASE_URL  = 'https://ashxmwqkwjchpfnnvbbb.supabase.co';
+const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFzaHhtd3Frd2pjaHBmbm52YmJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUyMDI1MzMsImV4cCI6MjA5MDc3ODUzM30.WfnEsTvVOkwO-vTMxGDXLTSwAeSEwaYssJ4Lw_5JrK0';
+// ─────────────────────────────────────────────────────────────────────
 
-function loadFromStorage(){try{const r=localStorage.getItem(SK);if(r)state=JSON.parse(r);}catch(e){}}
-function saveToStorage(){try{localStorage.setItem(SK,JSON.stringify(state));}catch(e){}}
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON);
 
-function init(){
-  loadFromStorage();
-  document.getElementById('s-cap').value=state.settings.capacity;
-  document.getElementById('s-price').value=state.settings.price;
-  document.getElementById('s-alert').value=state.settings.alertPct;
-  document.getElementById('s-cur').value=state.settings.currency;
-  document.getElementById('s-city').value=state.settings.city||'';
-  document.getElementById('f-date').value=new Date().toISOString().split('T')[0];
+let state = {
+  settings: { capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null },
+  readings: []
+};
+let charts = {};
+let wxCache = null;
+
+// ── AUTH ─────────────────────────────────────────────────────────────
+
+window.authSignIn = async function() {
+  const email = document.getElementById('a-email').value.trim();
+  const pass  = document.getElementById('a-pass').value;
+  setAuthMsg('Signing in…', 'var(--t2)');
+  const { error } = await supabase.auth.signInWithPassword({ email, password: pass });
+  if (error) setAuthMsg(error.message, 'var(--red)');
+};
+
+window.authRegister = async function() {
+  const email = document.getElementById('a-email').value.trim();
+  const pass  = document.getElementById('a-pass').value;
+  if (!email || !pass) { setAuthMsg('Please enter email and password.', 'var(--red)'); return; }
+  setAuthMsg('Creating account…', 'var(--t2)');
+  const { error } = await supabase.auth.signUp({
+    email, password: pass,
+    options: { emailRedirectTo: window.location.href }
+  });
+  if (error) setAuthMsg(error.message, 'var(--red)');
+  else setAuthMsg('Check your email to confirm your account.', 'var(--green)');
+};
+
+window.authSignOut = async function() {
+  await supabase.auth.signOut();
+};
+
+function setAuthMsg(msg, color) {
+  const el = document.getElementById('auth-msg');
+  el.style.color = color;
+  el.textContent = msg;
+}
+
+async function handleSignedIn(user) {
+  document.getElementById('auth-screen').style.display = 'none';
+  document.querySelector('.wrap').style.display = '';
+  await migrateFromLocalStorage(user.id);
+  await loadFromSupabase(user.id);
+}
+
+function handleSignedOut() {
+  document.getElementById('auth-screen').style.display = '';
+  document.querySelector('.wrap').style.display = 'none';
+  state = { settings: { capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null }, readings:[] };
+  wxCache = null;
+  setAuthMsg('', '');
+}
+
+// ── DATA SYNC ────────────────────────────────────────────────────────
+
+async function loadFromSupabase(uid) {
+  const { data: sData } = await supabase
+    .from('user_settings').select('*').eq('user_id', uid).maybeSingle();
+  if (sData) {
+    state.settings = {
+      capacity: +sData.capacity, price: +sData.price,
+      alertPct: +sData.alert_pct, currency: sData.currency,
+      city: sData.city || '', lat: sData.lat, lon: sData.lon
+    };
+  }
+
+  const { data: rData } = await supabase
+    .from('readings').select('*').eq('user_id', uid).order('date', { ascending: true });
+  if (rData) {
+    state.readings = rData.map(r => ({
+      id: r.id,
+      date: r.date,
+      level: +r.level,
+      price: r.price != null ? +r.price : null,
+      note: r.note || ''
+    }));
+  }
+
+  hydrateSettingsForm();
+  document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
+  const email = (await supabase.auth.getUser()).data.user?.email || '';
+  document.getElementById('app-sub').textContent = email;
   render();
-  if(state.settings.lat)fetchWeather(state.settings.lat,state.settings.lon,state.settings.city||'your location');
+  if (state.settings.lat) fetchWeather(state.settings.lat, state.settings.lon, state.settings.city || 'your location');
 }
 
-function switchTab(name){
-  const names=['dashboard','weather','log','history','settings'];
-  names.forEach(t=>{document.getElementById('tab-'+t).classList.toggle('active',t===name);});
-  document.querySelectorAll('.tab').forEach((el,i)=>el.classList.toggle('active',names[i]===name));
-  if(name==='dashboard')renderMainChart();
-  if(name==='history')renderHistory();
-  if(name==='weather'){renderCorrChart();renderWxPeriods();}
+function hydrateSettingsForm() {
+  document.getElementById('s-cap').value   = state.settings.capacity;
+  document.getElementById('s-price').value = state.settings.price;
+  document.getElementById('s-alert').value = state.settings.alertPct;
+  document.getElementById('s-cur').value   = state.settings.currency;
+  document.getElementById('s-city').value  = state.settings.city || '';
 }
 
-function logReading(){
-  const date=document.getElementById('f-date').value;
-  const level=parseFloat(document.getElementById('f-level').value);
-  const price=parseFloat(document.getElementById('f-price').value)||null;
-  const note=document.getElementById('f-note').value.trim();
-  const msg=document.getElementById('log-msg');
-  if(!date||isNaN(level)||level<0||level>100){msg.style.color='#791F1F';msg.textContent='Please enter a valid date and level (0–100).';return;}
-  state.readings.push({date,level,price,note});
-  state.readings.sort((a,b)=>a.date.localeCompare(b.date));
-  saveToStorage();
-  document.getElementById('f-level').value='';
-  document.getElementById('f-price').value='';
-  document.getElementById('f-note').value='';
-  msg.style.color='#3B6D11';msg.textContent='Reading saved!';
-  setTimeout(()=>msg.textContent='',2500);
+async function migrateFromLocalStorage(uid) {
+  const raw = localStorage.getItem('lpg-v2');
+  if (!raw) return;
+  let local;
+  try { local = JSON.parse(raw); } catch(e) { return; }
+  const count = local.readings?.length || 0;
+  const confirmed = confirm(
+    `Found ${count} reading(s) saved locally from before you signed in.\n\nImport this data into your account?`
+  );
+  if (!confirmed) { localStorage.removeItem('lpg-v2'); return; }
+  if (local.settings) {
+    await supabase.from('user_settings').upsert({
+      user_id: uid,
+      capacity:  local.settings.capacity,
+      price:     local.settings.price,
+      alert_pct: local.settings.alertPct,
+      currency:  local.settings.currency,
+      city:      local.settings.city,
+      lat:       local.settings.lat,
+      lon:       local.settings.lon,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'user_id' });
+  }
+  if (count) {
+    const rows = local.readings.map(r => ({
+      user_id: uid, date: r.date, level: r.level,
+      price: r.price || null, note: r.note || null
+    }));
+    await supabase.from('readings').insert(rows);
+  }
+  localStorage.removeItem('lpg-v2');
+}
+
+// ── TAB NAVIGATION ───────────────────────────────────────────────────
+
+window.switchTab = function(name) {
+  const names = ['dashboard','weather','log','history','settings'];
+  names.forEach(t => { document.getElementById('tab-'+t).classList.toggle('active', t===name); });
+  document.querySelectorAll('.tab').forEach((el,i) => el.classList.toggle('active', names[i]===name));
+  if (name==='dashboard') renderMainChart();
+  if (name==='history')   renderHistory();
+  if (name==='weather')   { renderCorrChart(); renderWxPeriods(); }
+};
+
+// ── DATA MUTATIONS ───────────────────────────────────────────────────
+
+window.logReading = async function() {
+  const date  = document.getElementById('f-date').value;
+  const level = parseFloat(document.getElementById('f-level').value);
+  const price = parseFloat(document.getElementById('f-price').value) || null;
+  const note  = document.getElementById('f-note').value.trim();
+  const msg   = document.getElementById('log-msg');
+  if (!date || isNaN(level) || level < 0 || level > 100) {
+    msg.style.color = '#791F1F'; msg.textContent = 'Please enter a valid date and level (0–100).'; return;
+  }
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('readings').insert({
+    user_id: uid, date, level, price, note: note || null
+  }).select().single();
+  if (error) { msg.style.color = '#791F1F'; msg.textContent = error.message; return; }
+  state.readings.push({ id: data.id, date, level, price, note });
+  state.readings.sort((a, b) => a.date.localeCompare(b.date));
+  document.getElementById('f-level').value = '';
+  document.getElementById('f-price').value = '';
+  document.getElementById('f-note').value  = '';
+  msg.style.color = '#3B6D11'; msg.textContent = 'Reading saved!';
+  setTimeout(() => msg.textContent = '', 2500);
   render();
+};
+
+window.deleteReading = async function(id) {
+  await supabase.from('readings').delete().eq('id', id);
+  state.readings = state.readings.filter(r => r.id !== id);
+  render(); renderHistory();
+};
+
+window.saveSettings = async function() {
+  state.settings.capacity = parseFloat(document.getElementById('s-cap').value)   || 1000;
+  state.settings.price    = parseFloat(document.getElementById('s-price').value)  || 0.627;
+  state.settings.alertPct = parseFloat(document.getElementById('s-alert').value)  || 25;
+  state.settings.currency = document.getElementById('s-cur').value || '€';
+  const city = document.getElementById('s-city').value.trim();
+  if (city && city !== state.settings.city) { state.settings.city = city; geocodeCity(city); }
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  await supabase.from('user_settings').upsert({
+    user_id:    uid,
+    capacity:   state.settings.capacity,
+    price:      state.settings.price,
+    alert_pct:  state.settings.alertPct,
+    currency:   state.settings.currency,
+    city:       state.settings.city,
+    lat:        state.settings.lat,
+    lon:        state.settings.lon,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'user_id' });
+  render();
+  const m = document.getElementById('s-msg');
+  m.style.color = '#3B6D11'; m.textContent = 'Settings saved!';
+  setTimeout(() => m.textContent = '', 2500);
+};
+
+window.clearAll = async function() {
+  if (!confirm('Delete all readings? Cannot be undone.')) return;
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  await supabase.from('readings').delete().eq('user_id', uid);
+  state.readings = [];
+  render(); renderHistory();
+};
+
+// ── LOCATION ─────────────────────────────────────────────────────────
+
+window.detectGPS = function() {
+  const m = document.getElementById('loc-msg');
+  m.style.color = 'var(--t2)'; m.textContent = 'Detecting location…';
+  if (!navigator.geolocation) { m.textContent = 'GPS not available in this browser.'; return; }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    state.settings.lat = parseFloat(pos.coords.latitude.toFixed(4));
+    state.settings.lon = parseFloat(pos.coords.longitude.toFixed(4));
+    m.style.color = '#3B6D11'; m.textContent = 'Got location: '+state.settings.lat+', '+state.settings.lon;
+    fetchWeather(state.settings.lat, state.settings.lon, state.settings.city || 'your location');
+  }, () => { m.style.color = '#791F1F'; m.textContent = 'Could not get GPS. Try typing your city instead.'; });
+};
+
+async function geocodeCity(city) {
+  const m = document.getElementById('loc-msg');
+  m.style.color = 'var(--t2)'; m.textContent = 'Finding '+city+'…';
+  try {
+    const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(city)+'&count=1&language=en&format=json');
+    const d = await r.json();
+    if (d.results && d.results.length) {
+      const loc = d.results[0];
+      state.settings.lat  = parseFloat(loc.latitude.toFixed(4));
+      state.settings.lon  = parseFloat(loc.longitude.toFixed(4));
+      state.settings.city = loc.name + (loc.country ? ', '+loc.country : '');
+      document.getElementById('s-city').value = state.settings.city;
+      m.style.color = '#3B6D11'; m.textContent = 'Found: '+state.settings.city+' ('+state.settings.lat+', '+state.settings.lon+')';
+      fetchWeather(state.settings.lat, state.settings.lon, state.settings.city);
+    } else { m.style.color = '#791F1F'; m.textContent = 'City not found. Try a different spelling.'; }
+  } catch(e) { m.style.color = '#791F1F'; m.textContent = 'Could not geocode. Check your connection.'; }
 }
 
-function deleteReading(idx){state.readings.splice(idx,1);saveToStorage();render();renderHistory();}
+// ── WEATHER ──────────────────────────────────────────────────────────
 
-function saveSettings(){
-  state.settings.capacity=parseFloat(document.getElementById('s-cap').value)||1000;
-  state.settings.price=parseFloat(document.getElementById('s-price').value)||0.627;
-  state.settings.alertPct=parseFloat(document.getElementById('s-alert').value)||25;
-  state.settings.currency=document.getElementById('s-cur').value||'€';
-  const city=document.getElementById('s-city').value.trim();
-  if(city&&city!==state.settings.city){state.settings.city=city;geocodeCity(city);}
-  saveToStorage();render();
-  const m=document.getElementById('s-msg');
-  m.style.color='#3B6D11';m.textContent='Settings saved!';
-  setTimeout(()=>m.textContent='',2500);
-}
-
-function clearAll(){
-  if(!confirm('Delete all readings? Cannot be undone.'))return;
-  state.readings=[];saveToStorage();render();renderHistory();
-}
-
-function detectGPS(){
-  const m=document.getElementById('loc-msg');
-  m.style.color='var(--t2)';m.textContent='Detecting location…';
-  if(!navigator.geolocation){m.textContent='GPS not available in this browser.';return;}
-  navigator.geolocation.getCurrentPosition(pos=>{
-    state.settings.lat=parseFloat(pos.coords.latitude.toFixed(4));
-    state.settings.lon=parseFloat(pos.coords.longitude.toFixed(4));
-    m.style.color='#3B6D11';m.textContent='Got location: '+state.settings.lat+', '+state.settings.lon;
-    saveToStorage();fetchWeather(state.settings.lat,state.settings.lon,state.settings.city||'your location');
-  },()=>{m.style.color='#791F1F';m.textContent='Could not get GPS. Try typing your city instead.';});
-}
-
-async function geocodeCity(city){
-  const m=document.getElementById('loc-msg');
-  m.style.color='var(--t2)';m.textContent='Finding '+city+'…';
-  try{
-    const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(city)+'&count=1&language=en&format=json');
-    const d=await r.json();
-    if(d.results&&d.results.length){
-      const loc=d.results[0];
-      state.settings.lat=parseFloat(loc.latitude.toFixed(4));
-      state.settings.lon=parseFloat(loc.longitude.toFixed(4));
-      state.settings.city=loc.name+(loc.country?', '+loc.country:'');
-      document.getElementById('s-city').value=state.settings.city;
-      m.style.color='#3B6D11';m.textContent='Found: '+state.settings.city+' ('+state.settings.lat+', '+state.settings.lon+')';
-      saveToStorage();fetchWeather(state.settings.lat,state.settings.lon,state.settings.city);
-    }else{m.style.color='#791F1F';m.textContent='City not found. Try a different spelling.';}
-  }catch(e){m.style.color='#791F1F';m.textContent='Could not geocode. Check your connection.';}
-}
-
-async function fetchWeather(lat,lon,name){
-  document.getElementById('wx-loc').textContent=name;
-  document.getElementById('wx-now').innerHTML='<div style="font-size:12px;color:var(--t2);padding:6px 0">Fetching weather data…</div>';
-  try{
-    const today=new Date().toISOString().split('T')[0];
-    const start=state.readings.length?state.readings[0].date:today;
-    const url='https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&start_date='+start+'&end_date='+today+'&timezone=auto';
-    const r=await fetch(url);
-    const d=await r.json();
-    wxCache=d;
+async function fetchWeather(lat, lon, name) {
+  document.getElementById('wx-loc').textContent = name;
+  document.getElementById('wx-now').innerHTML = '<div style="font-size:12px;color:var(--t2);padding:6px 0">Fetching weather data…</div>';
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const start = state.readings.length ? state.readings[0].date : today;
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&start_date='+start+'&end_date='+today+'&timezone=auto';
+    const r = await fetch(url);
+    const d = await r.json();
+    wxCache = d;
     renderCurrentWeather(d);
     renderCorrChart();
     renderWxPeriods();
     renderMainChart();
-  }catch(e){document.getElementById('wx-now').innerHTML='<div style="font-size:12px;color:#791F1F;padding:6px 0">Could not load weather. Check your connection or location.</div>';}
+  } catch(e) {
+    document.getElementById('wx-now').innerHTML = '<div style="font-size:12px;color:#791F1F;padding:6px 0">Could not load weather. Check your connection or location.</div>';
+  }
 }
 
-function renderCurrentWeather(d){
-  const t=d.current.temperature_2m;
-  const hdd=Math.max(0,18-t);
-  const tCol=t<5?'#0C447C':t<12?'#185FA5':t<20?'#3B6D11':'#993C1D';
-  const hddCol=hdd>10?'#E24B4A':hdd>5?'#BA7517':'#639922';
-  const daily=d.daily,lastI=daily.time.length-1;
-  const hi=daily.temperature_2m_max[lastI],lo=daily.temperature_2m_min[lastI];
-  document.getElementById('wx-now').innerHTML=`
+function renderCurrentWeather(d) {
+  const t = d.current.temperature_2m;
+  const hdd = Math.max(0, 18-t);
+  const tCol = t<5 ? '#0C447C' : t<12 ? '#185FA5' : t<20 ? '#3B6D11' : '#993C1D';
+  const hddCol = hdd>10 ? '#E24B4A' : hdd>5 ? '#BA7517' : '#639922';
+  const daily = d.daily, lastI = daily.time.length-1;
+  const hi = daily.temperature_2m_max[lastI], lo = daily.temperature_2m_min[lastI];
+  document.getElementById('wx-now').innerHTML = `
     <div class="wx-pair">
       <div class="wx-big"><div class="wx-big-val" style="color:${tCol}">${t.toFixed(1)}°C</div><div class="wx-big-sub">${lo.toFixed(1)}° / ${hi.toFixed(1)}°</div><div class="wx-big-lbl">Temperature · low / high</div></div>
       <div class="wx-big"><div class="wx-big-val" style="color:${hddCol}">${hdd.toFixed(1)}</div><div class="wx-big-sub">Base 18°C</div><div class="wx-big-lbl">Heating Degree Days</div></div>
@@ -296,176 +475,195 @@ function renderCurrentWeather(d){
     <div style="font-size:11px;color:var(--t2);line-height:1.6">HDD = how far below 18°C the temperature is. A day at 4°C = 14 HDD. Higher HDD = more gas expected.</div>`;
 }
 
-function getPeriods(){
-  const{readings,settings:{capacity}}=state;
-  const out=[];
-  for(let i=1;i<readings.length;i++){
-    const prev=readings[i-1],curr=readings[i];
-    const days=(new Date(curr.date)-new Date(prev.date))/86400000;
-    if(days<=0)continue;
-    const usedL=(prev.level-curr.level)/100*capacity;
-    if(usedL<=0)continue;
-    out.push({start:prev.date,end:curr.date,days,usedL,dailyL:usedL/days});
+// ── CALCULATIONS ─────────────────────────────────────────────────────
+
+function getPeriods() {
+  const { readings, settings: { capacity } } = state;
+  const out = [];
+  for (let i = 1; i < readings.length; i++) {
+    const prev = readings[i-1], curr = readings[i];
+    const days = (new Date(curr.date) - new Date(prev.date)) / 86400000;
+    if (days <= 0) continue;
+    const usedL = (prev.level - curr.level) / 100 * capacity;
+    if (usedL <= 0) continue;
+    out.push({ start:prev.date, end:curr.date, days, usedL, dailyL:usedL/days });
   }
   return out;
 }
 
-function wxForPeriod(start,end){
-  if(!wxCache||!wxCache.daily)return null;
-  const{time,temperature_2m_max:hi,temperature_2m_min:lo}=wxCache.daily;
-  let temps=[],hdds=[];
-  time.forEach((d,i)=>{
-    if(d>=start&&d<=end){const avg=(hi[i]+lo[i])/2;temps.push(avg);hdds.push(Math.max(0,18-avg));}
+function wxForPeriod(start, end) {
+  if (!wxCache || !wxCache.daily) return null;
+  const { time, temperature_2m_max:hi, temperature_2m_min:lo } = wxCache.daily;
+  let temps = [], hdds = [];
+  time.forEach((d, i) => {
+    if (d >= start && d <= end) { const avg = (hi[i]+lo[i])/2; temps.push(avg); hdds.push(Math.max(0, 18-avg)); }
   });
-  if(!temps.length)return null;
-  const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
-  const lastI=Math.max(0,...time.map((d,i)=>d<=end?i:-1));
-  return{avgTemp:mean(temps),avgHDD:mean(hdds),lastHi:hi[lastI],lastLo:lo[lastI]};
+  if (!temps.length) return null;
+  const mean = a => a.reduce((s, v) => s+v, 0) / a.length;
+  const lastI = Math.max(0, ...time.map((d, i) => d <= end ? i : -1));
+  return { avgTemp:mean(temps), avgHDD:mean(hdds), lastHi:hi[lastI], lastLo:lo[lastI] };
 }
 
-function renderCorrChart(){
-  const canvas=document.getElementById('corrChart');
-  if(!canvas)return;
-  if(charts.corr){charts.corr.destroy();charts.corr=null;}
-  const isDark=matchMedia('(prefers-color-scheme:dark)').matches;
-  const textCol=isDark?'#9c9a92':'#73726c';
-  const gridCol=isDark?'rgba(255,255,255,0.06)':'rgba(0,0,0,0.05)';
-  const corr=document.getElementById('corr-label');
-  const periods=getPeriods();
-  if(!wxCache||!periods.length){corr.textContent=!wxCache?'Set your location in Settings to enable weather correlation.':'Add 2+ readings to see correlation.';return;}
-  const pts=[];
-  periods.forEach(p=>{const wx=wxForPeriod(p.start,p.end);if(wx)pts.push({x:parseFloat(wx.avgTemp.toFixed(1)),y:parseFloat(p.dailyL.toFixed(1)),hdd:wx.avgHDD.toFixed(1),label:p.start+' → '+p.end});});
-  if(!pts.length){corr.textContent='Not enough overlapping weather data yet.';return;}
-  if(pts.length>=2){
-    const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
-    const mx=xs.reduce((s,v)=>s+v,0)/xs.length,my=ys.reduce((s,v)=>s+v,0)/ys.length;
-    const num=xs.reduce((s,v,i)=>s+(v-mx)*(ys[i]-my),0);
-    const den=Math.sqrt(xs.reduce((s,v)=>s+(v-mx)**2,0)*ys.reduce((s,v)=>s+(v-my)**2,0));
-    const rv=den?num/den:0;
-    const dir=rv<-0.3?'colder = more gas used':rv>0.3?'warmer = more gas used':'no clear temperature relationship yet';
-    corr.textContent='Correlation r='+rv.toFixed(2)+' — '+dir;
-  }else{corr.textContent='One period so far — add more readings to build the correlation.';}
-  charts.corr=new Chart(canvas,{type:'scatter',data:{datasets:[{label:'Period',data:pts,backgroundColor:'rgba(55,138,221,0.65)',borderColor:'#185FA5',pointRadius:7,pointHoverRadius:9}]},
-    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>[`Avg temp: ${ctx.parsed.x}°C`,`Avg HDD: ${ctx.raw.hdd}`,`Usage: ${ctx.parsed.y} L/day`,ctx.raw.label]}}},
-    scales:{x:{title:{display:true,text:'Avg temperature (°C)',color:textCol,font:{size:11}},ticks:{color:textCol,font:{size:10}},grid:{color:gridCol}},
-            y:{title:{display:true,text:'Daily gas use (L/day)',color:textCol,font:{size:11}},ticks:{color:textCol,font:{size:10}},grid:{color:gridCol}}}}});
+function getStats() {
+  const { readings, settings: { capacity, price:dp } } = state;
+  if (!readings.length) return null;
+  const latest = readings[readings.length-1];
+  const latestL = Math.round(latest.level / 100 * capacity);
+  const pairs = [];
+  for (let i = 1; i < readings.length; i++) {
+    const prev = readings[i-1], curr = readings[i];
+    const days = (new Date(curr.date) - new Date(prev.date)) / 86400000;
+    if (days > 0) { const used = (prev.level - curr.level) / 100 * capacity; if (used > 0) pairs.push({ used, days }); }
+  }
+  let dailyL = null, dailyCost = null;
+  if (pairs.length) {
+    dailyL    = pairs.reduce((s, p) => s+p.used, 0) / pairs.reduce((s, p) => s+p.days, 0);
+    dailyCost = dailyL * (latest.price || dp);
+  }
+  const daysLeft  = dailyL ? Math.round(latestL / dailyL) : null;
+  const emptyDate = daysLeft ? new Date(new Date(latest.date).getTime() + daysLeft*86400000) : null;
+  return { latestPct:latest.level, latestL, dailyL, dailyCost, daysLeft, emptyDate, monthly:dailyCost?dailyCost*30.44:null, annual:dailyCost?dailyCost*365.25:null };
 }
 
-function renderWxPeriods(){
-  const el=document.getElementById('wx-periods');
-  if(!el)return;
-  const periods=getPeriods();
-  if(!wxCache||!periods.length){el.innerHTML='<div style="font-size:12px;color:var(--t2);padding:6px 0">'+(wxCache?'Add 2+ readings to see breakdown.':'Set your location in Settings first.')+'</div>';return;}
-  const cur=state.settings.currency,price=state.settings.price;
-  el.innerHTML=periods.map(p=>{
-    const wx=wxForPeriod(p.start,p.end);
-    const cost=(p.dailyL*p.days*price);
-    const tStr=wx?`${wx.avgTemp.toFixed(1)}°C avg`:'no weather data';
-    const hddStr=wx?` · ${wx.avgHDD.toFixed(1)} HDD/day`:'';
-    const lohi=wx?` · ${wx.lastLo.toFixed(0)}–${wx.lastHi.toFixed(0)}°C range`:'';
+// ── RENDER ───────────────────────────────────────────────────────────
+
+function render() {
+  const s = getStats();
+  const cur = state.settings.currency;
+  const latest = state.readings[state.readings.length-1];
+  if (!s) {
+    ['m-level','m-liters','m-days','m-edate','m-daily','m-dcost','m-monthly','m-annual'].forEach(id => document.getElementById(id).textContent = '—');
+    document.getElementById('status-badge').innerHTML = '<span class="badge b-info">No data</span>';
+    document.getElementById('alert-box').innerHTML = '<div class="alert a-info"><div class="dot d-info"></div><div>Add your first reading in <strong>Log reading</strong>, then set your location in <strong>Settings</strong> for weather data.</div></div>';
+    renderMainChart(); return;
+  }
+  document.getElementById('m-level').textContent   = s.latestPct+'%';
+  document.getElementById('m-liters').textContent  = s.latestL+' L · '+Math.round(s.latestL*0.525)+' kg';
+  document.getElementById('m-days').textContent    = s.daysLeft != null ? '~'+s.daysLeft+' days' : '—';
+  document.getElementById('m-edate').textContent   = s.emptyDate ? 'Empty ~'+s.emptyDate.toLocaleDateString(undefined,{day:'numeric',month:'short'}) : 'Need 2+ readings';
+  document.getElementById('m-daily').textContent   = s.dailyL   != null ? s.dailyL.toFixed(1)+' L/day' : '—';
+  document.getElementById('m-dcost').textContent   = s.dailyCost!= null ? cur+s.dailyCost.toFixed(2)+'/day' : '—';
+  document.getElementById('m-monthly').textContent = s.monthly  != null ? cur+Math.round(s.monthly) : '—';
+  document.getElementById('m-annual').textContent  = s.annual   != null ? 'Est. '+cur+Math.round(s.annual)+'/yr' : '—';
+  const pct = s.latestPct, ap = state.settings.alertPct;
+  let sh, ah;
+  if (pct <= ap)      { sh='<span class="badge b-danger">Low — refill needed</span>'; ah=`<div class="alert a-danger"><div class="dot d-danger"></div><div>Tank at <strong>${pct}%</strong> — below your ${ap}% alert. Order a refill${s.daysLeft?' (~'+s.daysLeft+' days remaining)':''}.</div></div>`; }
+  else if (pct<=ap+15){ sh='<span class="badge b-warn">Getting low</span>';           ah=`<div class="alert a-warn"><div class="dot d-warn"></div><div>Tank at <strong>${pct}%</strong>. Consider scheduling a refill soon.</div></div>`; }
+  else                { sh='<span class="badge b-ok">Level OK</span>';                ah=''; }
+  document.getElementById('status-badge').innerHTML = sh;
+  document.getElementById('alert-box').innerHTML   = ah;
+  renderMainChart();
+}
+
+function renderCorrChart() {
+  const canvas = document.getElementById('corrChart');
+  if (!canvas) return;
+  if (charts.corr) { charts.corr.destroy(); charts.corr = null; }
+  const isDark   = matchMedia('(prefers-color-scheme:dark)').matches;
+  const textCol  = isDark ? '#9c9a92' : '#73726c';
+  const gridCol  = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+  const corr     = document.getElementById('corr-label');
+  const periods  = getPeriods();
+  if (!wxCache || !periods.length) { corr.textContent = !wxCache ? 'Set your location in Settings to enable weather correlation.' : 'Add 2+ readings to see correlation.'; return; }
+  const pts = [];
+  periods.forEach(p => { const wx = wxForPeriod(p.start, p.end); if (wx) pts.push({ x:parseFloat(wx.avgTemp.toFixed(1)), y:parseFloat(p.dailyL.toFixed(1)), hdd:wx.avgHDD.toFixed(1), label:p.start+' → '+p.end }); });
+  if (!pts.length) { corr.textContent = 'Not enough overlapping weather data yet.'; return; }
+  if (pts.length >= 2) {
+    const xs = pts.map(p=>p.x), ys = pts.map(p=>p.y);
+    const mx = xs.reduce((s,v)=>s+v,0)/xs.length, my = ys.reduce((s,v)=>s+v,0)/ys.length;
+    const num = xs.reduce((s,v,i)=>s+(v-mx)*(ys[i]-my),0);
+    const den = Math.sqrt(xs.reduce((s,v)=>s+(v-mx)**2,0)*ys.reduce((s,v)=>s+(v-my)**2,0));
+    const rv = den ? num/den : 0;
+    const dir = rv<-0.3 ? 'colder = more gas used' : rv>0.3 ? 'warmer = more gas used' : 'no clear temperature relationship yet';
+    corr.textContent = 'Correlation r='+rv.toFixed(2)+' — '+dir;
+  } else { corr.textContent = 'One period so far — add more readings to build the correlation.'; }
+  charts.corr = new Chart(canvas, { type:'scatter', data:{ datasets:[{ label:'Period', data:pts, backgroundColor:'rgba(55,138,221,0.65)', borderColor:'#185FA5', pointRadius:7, pointHoverRadius:9 }] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:ctx=>[`Avg temp: ${ctx.parsed.x}°C`,`Avg HDD: ${ctx.raw.hdd}`,`Usage: ${ctx.parsed.y} L/day`,ctx.raw.label] }} },
+      scales:{ x:{ title:{display:true,text:'Avg temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
+               y:{ title:{display:true,text:'Daily gas use (L/day)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} } } } });
+}
+
+function renderWxPeriods() {
+  const el = document.getElementById('wx-periods');
+  if (!el) return;
+  const periods = getPeriods();
+  if (!wxCache || !periods.length) { el.innerHTML = '<div style="font-size:12px;color:var(--t2);padding:6px 0">'+(wxCache?'Add 2+ readings to see breakdown.':'Set your location in Settings first.')+'</div>'; return; }
+  const cur = state.settings.currency, price = state.settings.price;
+  el.innerHTML = periods.map(p => {
+    const wx   = wxForPeriod(p.start, p.end);
+    const cost = (p.dailyL * p.days * price);
+    const tStr = wx ? `${wx.avgTemp.toFixed(1)}°C avg` : 'no weather data';
+    const hddStr = wx ? ` · ${wx.avgHDD.toFixed(1)} HDD/day` : '';
+    const lohi   = wx ? ` · ${wx.lastLo.toFixed(0)}–${wx.lastHi.toFixed(0)}°C range` : '';
     return `<div class="row"><div><div style="font-weight:500;font-size:13px">${p.start} → ${p.end}</div><div style="font-size:11px;color:var(--t2);margin-top:2px;font-family:'Courier New',monospace">${tStr}${hddStr}${lohi}</div></div>
     <div style="text-align:right;flex-shrink:0;margin-left:12px"><div style="font-size:13px">${p.dailyL.toFixed(1)} L/day</div><div style="font-size:11px;color:var(--t2);font-family:'Courier New',monospace">${cur}${cost.toFixed(0)} total</div></div></div>`;
   }).join('');
 }
 
-function getStats(){
-  const{readings,settings:{capacity,price:dp}}=state;
-  if(!readings.length)return null;
-  const latest=readings[readings.length-1];
-  const latestL=Math.round(latest.level/100*capacity);
-  const pairs=[];
-  for(let i=1;i<readings.length;i++){const prev=readings[i-1],curr=readings[i];const days=(new Date(curr.date)-new Date(prev.date))/86400000;if(days>0){const used=(prev.level-curr.level)/100*capacity;if(used>0)pairs.push({used,days});}}
-  let dailyL=null,dailyCost=null;
-  if(pairs.length){dailyL=pairs.reduce((s,p)=>s+p.used,0)/pairs.reduce((s,p)=>s+p.days,0);dailyCost=dailyL*(latest.price||dp);}
-  const daysLeft=dailyL?Math.round(latestL/dailyL):null;
-  const emptyDate=daysLeft?new Date(new Date(latest.date).getTime()+daysLeft*86400000):null;
-  return{latestPct:latest.level,latestL,dailyL,dailyCost,daysLeft,emptyDate,monthly:dailyCost?dailyCost*30.44:null,annual:dailyCost?dailyCost*365.25:null};
-}
-
-function render(){
-  const s=getStats();
-  const cur=state.settings.currency;
-  const latest=state.readings[state.readings.length-1];
-  document.getElementById('app-sub').textContent=latest?`Last reading: ${latest.date} · ${state.settings.capacity}L tank`:'No readings yet — add your first one';
-  if(!s){
-    ['m-level','m-liters','m-days','m-edate','m-daily','m-dcost','m-monthly','m-annual'].forEach(id=>document.getElementById(id).textContent='—');
-    document.getElementById('status-badge').innerHTML='<span class="badge b-info">No data</span>';
-    document.getElementById('alert-box').innerHTML='<div class="alert a-info"><div class="dot d-info"></div><div>Add your first reading in <strong>Log reading</strong>, then set your location in <strong>Settings</strong> for weather data.</div></div>';
-    renderMainChart();return;
+function renderMainChart() {
+  const canvas = document.getElementById('mainChart');
+  if (!canvas) return;
+  if (charts.main) { charts.main.destroy(); charts.main = null; }
+  const isDark  = matchMedia('(prefers-color-scheme:dark)').matches;
+  const textCol = isDark ? '#9c9a92' : '#73726c';
+  const gridCol = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+  const readings = state.readings, ap = state.settings.alertPct;
+  const lvlLabels = readings.map(r => r.date);
+  const lvlData   = readings.map(r => r.level);
+  if (readings.length >= 2 && lvlData[lvlData.length-1] > 0) {
+    const s = getStats();
+    if (s && s.daysLeft) { const ed = new Date(new Date(readings[readings.length-1].date).getTime()+s.daysLeft*86400000); lvlLabels.push(ed.toISOString().split('T')[0]+' (est.)'); lvlData.push(0); }
   }
-  document.getElementById('m-level').textContent=s.latestPct+'%';
-  document.getElementById('m-liters').textContent=s.latestL+' L · '+Math.round(s.latestL*0.525)+' kg';
-  document.getElementById('m-days').textContent=s.daysLeft!=null?'~'+s.daysLeft+' days':'—';
-  document.getElementById('m-edate').textContent=s.emptyDate?'Empty ~'+s.emptyDate.toLocaleDateString(undefined,{day:'numeric',month:'short'}):'Need 2+ readings';
-  document.getElementById('m-daily').textContent=s.dailyL!=null?s.dailyL.toFixed(1)+' L/day':'—';
-  document.getElementById('m-dcost').textContent=s.dailyCost!=null?cur+s.dailyCost.toFixed(2)+'/day':'—';
-  document.getElementById('m-monthly').textContent=s.monthly!=null?cur+Math.round(s.monthly):'—';
-  document.getElementById('m-annual').textContent=s.annual!=null?'Est. '+cur+Math.round(s.annual)+'/yr':'—';
-  const pct=s.latestPct,ap=state.settings.alertPct;
-  let sh,ah;
-  if(pct<=ap){sh='<span class="badge b-danger">Low — refill needed</span>';ah=`<div class="alert a-danger"><div class="dot d-danger"></div><div>Tank at <strong>${pct}%</strong> — below your ${ap}% alert. Order a refill${s.daysLeft?' (~'+s.daysLeft+' days remaining)':''}.</div></div>`;}
-  else if(pct<=ap+15){sh='<span class="badge b-warn">Getting low</span>';ah=`<div class="alert a-warn"><div class="dot d-warn"></div><div>Tank at <strong>${pct}%</strong>. Consider scheduling a refill soon.</div></div>`;}
-  else{sh='<span class="badge b-ok">Level OK</span>';ah='';}
-  document.getElementById('status-badge').innerHTML=sh;
-  document.getElementById('alert-box').innerHTML=ah;
-  renderMainChart();
-}
-
-function renderMainChart(){
-  const canvas=document.getElementById('mainChart');
-  if(!canvas)return;
-  if(charts.main){charts.main.destroy();charts.main=null;}
-  const isDark=matchMedia('(prefers-color-scheme:dark)').matches;
-  const textCol=isDark?'#9c9a92':'#73726c';
-  const gridCol=isDark?'rgba(255,255,255,0.06)':'rgba(0,0,0,0.05)';
-  const readings=state.readings,ap=state.settings.alertPct;
-  const lvlLabels=readings.map(r=>r.date);
-  const lvlData=readings.map(r=>r.level);
-  if(readings.length>=2&&lvlData[lvlData.length-1]>0){
-    const s=getStats();
-    if(s&&s.daysLeft){const ed=new Date(new Date(readings[readings.length-1].date).getTime()+s.daysLeft*86400000);lvlLabels.push(ed.toISOString().split('T')[0]+' (est.)');lvlData.push(0);}
-  }
-  if(wxCache&&wxCache.daily){
-    const wxD=wxCache.daily.time;
-    const wxT=wxCache.daily.temperature_2m_max.map((mx,i)=>parseFloat(((mx+wxCache.daily.temperature_2m_min[i])/2).toFixed(1)));
-    const allL=[...new Set([...lvlLabels,...wxD])].sort();
-    const lvlMap=Object.fromEntries(lvlLabels.map((l,i)=>[l,lvlData[i]]));
-    const tmpMap=Object.fromEntries(wxD.map((d,i)=>[d,wxT[i]]));
-    const mL=allL.filter(l=>lvlMap[l]!==undefined||tmpMap[l]!==undefined);
-    charts.main=new Chart(canvas,{type:'line',data:{labels:mL,datasets:[
-      {label:'Tank level (%)',data:mL.map(l=>lvlMap[l]??null),borderColor:'#378ADD',backgroundColor:'rgba(55,138,221,0.07)',borderWidth:2,pointRadius:4,spanGaps:false,fill:true,tension:0.35,yAxisID:'y'},
-      {label:'Alert',data:mL.map(()=>ap),borderColor:'rgba(226,75,74,0.4)',borderWidth:1,borderDash:[4,4],pointRadius:0,fill:false,yAxisID:'y'},
-      {label:'Avg temp (°C)',data:mL.map(l=>tmpMap[l]??null),borderColor:'#E24B4A',backgroundColor:'rgba(226,75,74,0.06)',borderWidth:1.5,pointRadius:2,spanGaps:false,fill:true,tension:0.4,yAxisID:'y2'}
-    ]},options:{responsive:true,maintainAspectRatio:false,
-      plugins:{legend:{display:false},tooltip:{mode:'index',intersect:false,callbacks:{label:ctx=>{if(ctx.dataset.label==='Tank level (%)')return` Level: ${ctx.parsed.y}% (${Math.round(ctx.parsed.y/100*state.settings.capacity)} L)`;if(ctx.dataset.label==='Avg temp (°C)')return` Temp: ${ctx.parsed.y}°C`;return null;}}}},
-      scales:{y:{min:0,max:100,position:'left',ticks:{color:textCol,font:{size:10},callback:v=>v+'%'},grid:{color:gridCol}},
-              y2:{position:'right',ticks:{color:'#C04828',font:{size:10},callback:v=>v+'°C'},grid:{display:false}},
-              x:{ticks:{color:textCol,font:{size:10},maxRotation:30,autoSkip:true,maxTicksLimit:8},grid:{color:gridCol}}}}});
+  if (wxCache && wxCache.daily) {
+    const wxD = wxCache.daily.time;
+    const wxT = wxCache.daily.temperature_2m_max.map((mx, i) => parseFloat(((mx+wxCache.daily.temperature_2m_min[i])/2).toFixed(1)));
+    const allL = [...new Set([...lvlLabels,...wxD])].sort();
+    const lvlMap = Object.fromEntries(lvlLabels.map((l,i) => [l,lvlData[i]]));
+    const tmpMap = Object.fromEntries(wxD.map((d,i) => [d,wxT[i]]));
+    const mL = allL.filter(l => lvlMap[l]!==undefined || tmpMap[l]!==undefined);
+    charts.main = new Chart(canvas, { type:'line', data:{ labels:mL, datasets:[
+      { label:'Tank level (%)', data:mL.map(l=>lvlMap[l]??null), borderColor:'#378ADD', backgroundColor:'rgba(55,138,221,0.07)', borderWidth:2, pointRadius:4, spanGaps:false, fill:true, tension:0.35, yAxisID:'y' },
+      { label:'Alert',          data:mL.map(()=>ap),             borderColor:'rgba(226,75,74,0.4)', borderWidth:1, borderDash:[4,4], pointRadius:0, fill:false, yAxisID:'y' },
+      { label:'Avg temp (°C)',  data:mL.map(l=>tmpMap[l]??null), borderColor:'#E24B4A', backgroundColor:'rgba(226,75,74,0.06)', borderWidth:1.5, pointRadius:2, spanGaps:false, fill:true, tension:0.4, yAxisID:'y2' }
+    ] }, options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ mode:'index', intersect:false, callbacks:{ label:ctx => { if(ctx.dataset.label==='Tank level (%)') return ` Level: ${ctx.parsed.y}% (${Math.round(ctx.parsed.y/100*state.settings.capacity)} L)`; if(ctx.dataset.label==='Avg temp (°C)') return ` Temp: ${ctx.parsed.y}°C`; return null; } } } },
+      scales:{ y:{ min:0, max:100, position:'left', ticks:{color:textCol,font:{size:10},callback:v=>v+'%'}, grid:{color:gridCol} },
+               y2:{ position:'right', ticks:{color:'#C04828',font:{size:10},callback:v=>v+'°C'}, grid:{display:false} },
+               x:{ ticks:{color:textCol,font:{size:10},maxRotation:30,autoSkip:true,maxTicksLimit:8}, grid:{color:gridCol} } } } });
     return;
   }
-  charts.main=new Chart(canvas,{type:'line',data:{labels:lvlLabels,datasets:[
-    {label:'Tank level (%)',data:lvlData,borderColor:'#378ADD',backgroundColor:'rgba(55,138,221,0.07)',borderWidth:2,pointRadius:4,fill:true,tension:0.35},
-    {label:'Alert',data:lvlLabels.map(()=>ap),borderColor:'rgba(226,75,74,0.4)',borderWidth:1,borderDash:[4,4],pointRadius:0,fill:false}
-  ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
-    scales:{y:{min:0,max:100,ticks:{color:textCol,font:{size:10},callback:v=>v+'%'},grid:{color:gridCol}},
-            x:{ticks:{color:textCol,font:{size:10},maxRotation:30},grid:{color:gridCol}}}}});
+  charts.main = new Chart(canvas, { type:'line', data:{ labels:lvlLabels, datasets:[
+    { label:'Tank level (%)', data:lvlData, borderColor:'#378ADD', backgroundColor:'rgba(55,138,221,0.07)', borderWidth:2, pointRadius:4, fill:true, tension:0.35 },
+    { label:'Alert', data:lvlLabels.map(()=>ap), borderColor:'rgba(226,75,74,0.4)', borderWidth:1, borderDash:[4,4], pointRadius:0, fill:false }
+  ] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+    scales:{ y:{min:0,max:100,ticks:{color:textCol,font:{size:10},callback:v=>v+'%'},grid:{color:gridCol}},
+             x:{ticks:{color:textCol,font:{size:10},maxRotation:30},grid:{color:gridCol}} } } });
 }
 
-function renderHistory(){
-  const el=document.getElementById('history-list');
-  const readings=[...state.readings].reverse();
-  if(!readings.length){el.innerHTML='<div style="font-size:13px;color:var(--t2);padding:8px 0;font-family:monospace">No readings yet.</div>';return;}
-  el.innerHTML=readings.map((r,i)=>{
-    const ri=state.readings.length-1-i;
-    const L=Math.round(r.level/100*state.settings.capacity);
-    const wx=wxCache?wxForPeriod(r.date,r.date):null;
-    const wxStr=wx?` · ${wx.avgTemp.toFixed(1)}°C · ${wx.avgHDD.toFixed(1)} HDD`:'';
+function renderHistory() {
+  const el = document.getElementById('history-list');
+  const readings = [...state.readings].reverse();
+  if (!readings.length) { el.innerHTML = '<div style="font-size:13px;color:var(--t2);padding:8px 0;font-family:monospace">No readings yet.</div>'; return; }
+  el.innerHTML = readings.map(r => {
+    const L   = Math.round(r.level / 100 * state.settings.capacity);
+    const wx  = wxCache ? wxForPeriod(r.date, r.date) : null;
+    const wxStr = wx ? ` · ${wx.avgTemp.toFixed(1)}°C · ${wx.avgHDD.toFixed(1)} HDD` : '';
     return `<div class="row"><div><span style="font-family:'Courier New',monospace;font-size:13px">${r.date}</span>${r.note?`<span style="font-size:11px;color:var(--t2);margin-left:6px">${r.note}</span>`:''}</div>
-    <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--t2);font-family:'Courier New',monospace">${r.level}% · ${L} L${wxStr}</span><button class="btn-del" onclick="deleteReading(${ri})">Delete</button></div></div>`;
+    <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--t2);font-family:'Courier New',monospace">${r.level}% · ${L} L${wxStr}</span><button class="btn-del" onclick="deleteReading('${r.id}')">Delete</button></div></div>`;
   }).join('');
 }
 
-init();
+// ── STARTUP ──────────────────────────────────────────────────────────
+
+(async () => {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) handleSignedIn(session.user);
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN')  handleSignedIn(session.user);
+    if (event === 'SIGNED_OUT') handleSignedOut();
+  });
+})();
 </script>
 </body>
 </html>
