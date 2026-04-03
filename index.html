@@ -126,10 +126,10 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
         <div class="metric"><div class="ml">Daily usage</div><div class="mv" id="m-daily">—</div><div class="ms" id="m-dcost">—</div></div>
         <div class="metric"><div class="ml">Monthly cost</div><div class="mv" id="m-monthly">—</div><div class="ms" id="m-annual">—</div></div>
       </div>
-      <div class="sl">Tank level + temperature</div>
-      <div class="legend">
-        <span><span class="lsq" style="background:#378ADD"></span>Tank level (%)</span>
-        <span><span class="lsq" style="background:#E24B4A"></span>Avg temp (°C)</span>
+      <div class="sl">Daily consumption vs temperature</div>
+      <div class="legend" id="main-legend">
+        <span><span class="lsq" style="background:#378ADD"></span>Daily usage (L/day)</span>
+        <span id="legend-temp" style="display:none"><span class="lsq" style="background:#E24B4A"></span>Avg temp (°C)</span>
       </div>
       <div style="position:relative;width:100%;height:220px"><canvas id="mainChart"></canvas></div>
     </div>
@@ -568,6 +568,7 @@ function renderCorrChart() {
   const pts = [];
   periods.forEach(p => { const wx = wxForPeriod(p.start, p.end); if (wx) pts.push({ x:parseFloat(wx.avgTemp.toFixed(1)), y:parseFloat(p.dailyL.toFixed(1)), hdd:wx.avgHDD.toFixed(1), label:p.start+' → '+p.end }); });
   if (!pts.length) { corr.textContent = 'Not enough overlapping weather data yet.'; return; }
+  let trendPts = null;
   if (pts.length >= 2) {
     const xs = pts.map(p=>p.x), ys = pts.map(p=>p.y);
     const mx = xs.reduce((s,v)=>s+v,0)/xs.length, my = ys.reduce((s,v)=>s+v,0)/ys.length;
@@ -576,10 +577,21 @@ function renderCorrChart() {
     const rv = den ? num/den : 0;
     const dir = rv<-0.3 ? 'colder = more gas used' : rv>0.3 ? 'warmer = more gas used' : 'no clear temperature relationship yet';
     corr.textContent = 'Correlation r='+rv.toFixed(2)+' — '+dir;
+    const ssX = xs.reduce((s,v)=>s+(v-mx)**2,0);
+    if (ssX) {
+      const slope = num / ssX, intercept = my - slope * mx;
+      const xMin = Math.min(...xs), xMax = Math.max(...xs);
+      trendPts = [{ x:xMin, y:+(slope*xMin+intercept).toFixed(2) }, { x:xMax, y:+(slope*xMax+intercept).toFixed(2) }];
+    }
   } else { corr.textContent = 'One period so far — add more readings to build the correlation.'; }
-  charts.corr = new Chart(canvas, { type:'scatter', data:{ datasets:[{ label:'Period', data:pts, backgroundColor:'rgba(55,138,221,0.65)', borderColor:'#185FA5', pointRadius:7, pointHoverRadius:9 }] },
+
+  const corrDatasets = [{ label:'Period', data:pts, backgroundColor:'rgba(55,138,221,0.65)', borderColor:'#185FA5', pointRadius:7, pointHoverRadius:9 }];
+  if (trendPts) corrDatasets.push({ type:'line', label:'Trend', data:trendPts,
+    borderColor:'rgba(226,75,74,0.65)', borderWidth:1.5, borderDash:[5,4], pointRadius:0, fill:false });
+
+  charts.corr = new Chart(canvas, { type:'scatter', data:{ datasets: corrDatasets },
     options:{ responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:ctx=>[`Avg temp: ${ctx.parsed.x}°C`,`Avg HDD: ${ctx.raw.hdd}`,`Usage: ${ctx.parsed.y} L/day`,ctx.raw.label] }} },
+      plugins:{ legend:{display:false}, tooltip:{ filter: ctx => ctx.dataset.label==='Period', callbacks:{ label:ctx=>[`Avg temp: ${ctx.parsed.x}°C`,`Avg HDD: ${ctx.raw.hdd}`,`Usage: ${ctx.parsed.y} L/day`,ctx.raw.label] }} },
       scales:{ x:{ title:{display:true,text:'Avg temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
                y:{ title:{display:true,text:'Daily gas use (L/day)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} } } } });
 }
@@ -608,37 +620,57 @@ function renderMainChart() {
   const isDark  = matchMedia('(prefers-color-scheme:dark)').matches;
   const textCol = isDark ? '#9c9a92' : '#73726c';
   const gridCol = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
-  const readings = state.readings, ap = state.settings.alertPct;
-  const lvlLabels = readings.map(r => r.date);
-  const lvlData   = readings.map(r => r.level);
-  if (readings.length >= 2 && lvlData[lvlData.length-1] > 0) {
-    const s = getStats();
-    if (s && s.daysLeft) { const ed = new Date(new Date(readings[readings.length-1].date).getTime()+s.daysLeft*86400000); lvlLabels.push(ed.toISOString().split('T')[0]+' (est.)'); lvlData.push(0); }
-  }
-  if (wxCache && wxCache.daily) {
-    const wxD = wxCache.daily.time;
-    const wxT = wxCache.daily.temperature_2m_max.map((mx, i) => parseFloat(((mx+wxCache.daily.temperature_2m_min[i])/2).toFixed(1)));
-    const allL = [...new Set([...lvlLabels,...wxD])].sort();
-    const lvlMap = Object.fromEntries(lvlLabels.map((l,i) => [l,lvlData[i]]));
-    const tmpMap = Object.fromEntries(wxD.map((d,i) => [d,wxT[i]]));
-    const mL = allL.filter(l => lvlMap[l]!==undefined || tmpMap[l]!==undefined);
-    charts.main = new Chart(canvas, { type:'line', data:{ labels:mL, datasets:[
-      { label:'Tank level (%)', data:mL.map(l=>lvlMap[l]??null), borderColor:'#378ADD', backgroundColor:'rgba(55,138,221,0.07)', borderWidth:2, pointRadius:4, spanGaps:false, fill:true, tension:0.35, yAxisID:'y' },
-      { label:'Alert',          data:mL.map(()=>ap),             borderColor:'rgba(226,75,74,0.4)', borderWidth:1, borderDash:[4,4], pointRadius:0, fill:false, yAxisID:'y' },
-      { label:'Avg temp (°C)',  data:mL.map(l=>tmpMap[l]??null), borderColor:'#E24B4A', backgroundColor:'rgba(226,75,74,0.06)', borderWidth:1.5, pointRadius:2, spanGaps:false, fill:true, tension:0.4, yAxisID:'y2' }
-    ] }, options:{ responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false}, tooltip:{ mode:'index', intersect:false, callbacks:{ label:ctx => { if(ctx.dataset.label==='Tank level (%)') return ` Level: ${ctx.parsed.y}% (${Math.round(ctx.parsed.y/100*state.settings.capacity)} L)`; if(ctx.dataset.label==='Avg temp (°C)') return ` Temp: ${ctx.parsed.y}°C`; return null; } } } },
-      scales:{ y:{ min:0, max:100, position:'left', ticks:{color:textCol,font:{size:10},callback:v=>v+'%'}, grid:{color:gridCol} },
-               y2:{ position:'right', ticks:{color:'#C04828',font:{size:10},callback:v=>v+'°C'}, grid:{display:false} },
-               x:{ ticks:{color:textCol,font:{size:10},maxRotation:30,autoSkip:true,maxTicksLimit:8}, grid:{color:gridCol} } } } });
+
+  const periods = getPeriods();
+  if (!periods.length) {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = textCol;
+    ctx.font = '12px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Add 2+ readings to see consumption chart', canvas.width / 2, canvas.height / 2);
     return;
   }
-  charts.main = new Chart(canvas, { type:'line', data:{ labels:lvlLabels, datasets:[
-    { label:'Tank level (%)', data:lvlData, borderColor:'#378ADD', backgroundColor:'rgba(55,138,221,0.07)', borderWidth:2, pointRadius:4, fill:true, tension:0.35 },
-    { label:'Alert', data:lvlLabels.map(()=>ap), borderColor:'rgba(226,75,74,0.4)', borderWidth:1, borderDash:[4,4], pointRadius:0, fill:false }
-  ] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-    scales:{ y:{min:0,max:100,ticks:{color:textCol,font:{size:10},callback:v=>v+'%'},grid:{color:gridCol}},
-             x:{ticks:{color:textCol,font:{size:10},maxRotation:30},grid:{color:gridCol}} } } });
+
+  // Short label: end date of period e.g. "3 Feb"
+  const fmtDate = d => { const dt = new Date(d+'T00:00:00'); return dt.getDate()+' '+dt.toLocaleString('default',{month:'short'}); };
+  const labels = periods.map(p => fmtDate(p.end));
+  const usageData = periods.map(p => +p.dailyL.toFixed(1));
+
+  const hasWeather = !!(wxCache && wxCache.daily);
+  document.getElementById('legend-temp').style.display = hasWeather ? '' : 'none';
+
+  const datasets = [
+    { label:'Daily usage (L/day)', data:usageData,
+      backgroundColor:'rgba(55,138,221,0.55)', borderColor:'#378ADD', borderWidth:1.5,
+      yAxisID:'y', order:2 }
+  ];
+
+  const scales = {
+    y:  { min:0, position:'left',  title:{display:true,text:'L/day',color:textCol,font:{size:10}},
+           ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
+    x:  { ticks:{color:textCol,font:{size:10},maxRotation:30}, grid:{color:gridCol} }
+  };
+
+  if (hasWeather) {
+    const tempData = periods.map(p => { const wx = wxForPeriod(p.start, p.end); return wx ? +wx.avgTemp.toFixed(1) : null; });
+    datasets.push({ label:'Avg temp (°C)', type:'line', data:tempData,
+      borderColor:'#E24B4A', backgroundColor:'transparent', borderWidth:2,
+      pointRadius:4, pointBackgroundColor:'#E24B4A', tension:0.3, spanGaps:false,
+      yAxisID:'y2', order:1 });
+    scales.y2 = { position:'right', title:{display:true,text:'°C',color:'#C04828',font:{size:10}},
+                  ticks:{color:'#C04828',font:{size:10},callback:v=>v+'°C'}, grid:{display:false} };
+  }
+
+  charts.main = new Chart(canvas, { type:'bar', data:{ labels, datasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false},
+        tooltip:{ mode:'index', intersect:false, callbacks:{ label:ctx => {
+          if (ctx.dataset.label==='Daily usage (L/day)') return ` ${ctx.parsed.y} L/day`;
+          if (ctx.dataset.label==='Avg temp (°C)')       return ` ${ctx.parsed.y}°C`;
+          return null;
+        }}}},
+      scales } });
 }
 
 function renderHistory() {
