@@ -117,6 +117,7 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
       <div class="tab" onclick="switchTab('log')">Log reading</div>
       <div class="tab" onclick="switchTab('deliveries')">Deliveries</div>
       <div class="tab" onclick="switchTab('history')">History</div>
+      <div class="tab" onclick="switchTab('boiler')">Boiler log</div>
       <div class="tab" onclick="switchTab('settings')">Settings</div>
     </div>
 
@@ -229,6 +230,31 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
       <div id="history-list"></div>
     </div>
 
+    <!-- BOILER LOG -->
+    <div class="tab-content" id="tab-boiler">
+      <div class="sl">Log a boiler fault or incident</div>
+      <div class="hint">Level and temperature are filled in from your readings and the weather for that day; change them if you know better.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>Date</label><input type="date" id="i-date" onchange="prefillIncident()"></div>
+        <div class="field"><label>Error code</label><input type="text" id="i-code" list="i-codes" placeholder="e.g. F.28">
+          <datalist id="i-codes"><option value="F.28">Ignition failure</option><option value="F.29">Flame lost</option><option value="Other"></option></datalist></div>
+        <div class="field"><label>Tank level (%)</label><input type="number" id="i-level" min="0" max="100"></div>
+        <div class="field"><label>Outside temp (°C, day's low)</label><input type="number" id="i-temp" step="0.1"></div>
+        <div class="field" style="grid-column:1/-1"><label>What was done</label><input type="text" id="i-action" placeholder="e.g. Reset boiler, ordered emergency delivery"></div>
+      </div>
+      <button class="btn" onclick="logIncident()">Save incident</button>
+      <div style="font-size:12px;margin-top:7px" id="i-msg"></div>
+      <div style="margin-top:20px">
+        <div class="sl">Pattern</div>
+        <div id="i-summary" class="hint"></div>
+        <div style="position:relative;width:100%;height:200px"><canvas id="incChart"></canvas></div>
+      </div>
+      <div style="margin-top:16px">
+        <div class="sl">All incidents</div>
+        <div id="incident-list"></div>
+      </div>
+    </div>
+
     <!-- SETTINGS -->
     <div class="tab-content" id="tab-settings">
       <div class="sl">Tank</div>
@@ -293,7 +319,7 @@ const DEFAULT_SG = 0.51;   // propane, kg/L, used until a delivery gives the rea
 const MAX_FILL   = 85;    // % — tanks should not be filled above this
 const RISK_TEMP = 5; // °C: below this, a low tank may not vaporise enough gas for the boiler
 
-let state = { settings: DEFAULT_SETTINGS(), readings: [], deliveries: [] };
+let state = { settings: DEFAULT_SETTINGS(), readings: [], deliveries: [], incidents: [] };
 let charts = {};
 let wxCache = null;
 
@@ -340,7 +366,7 @@ async function handleSignedIn(user) {
 function handleSignedOut() {
   document.getElementById('auth-screen').style.display = '';
   document.querySelector('.wrap').style.display = 'none';
-  state = { settings: DEFAULT_SETTINGS(), readings:[], deliveries:[] };
+  state = { settings: DEFAULT_SETTINGS(), readings:[], deliveries:[], incidents:[] };
   wxCache = null;
   setAuthMsg('', '');
 }
@@ -378,8 +404,13 @@ async function loadFromSupabase(uid) {
     .from('deliveries').select('*').eq('user_id', uid).order('date', { ascending: true });
   if (dData) state.deliveries = dData.map(mapDelivery);
 
+  const { data: iData } = await supabase
+    .from('incidents').select('*').eq('user_id', uid).order('date', { ascending: true });
+  if (iData) state.incidents = iData.map(mapIncident);
+
   hydrateSettingsForm();
   document.getElementById('d-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('i-date').value = new Date().toISOString().split('T')[0];
   document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
   const email = (await supabase.auth.getUser()).data.user?.email || '';
   document.getElementById('app-sub').textContent = email;
@@ -450,12 +481,13 @@ async function migrateFromLocalStorage(uid) {
 // ── TAB NAVIGATION ───────────────────────────────────────────────────
 
 window.switchTab = function(name) {
-  const names = ['dashboard','weather','log','deliveries','history','settings'];
+  const names = ['dashboard','weather','log','deliveries','history','boiler','settings'];
   names.forEach(t => { document.getElementById('tab-'+t).classList.toggle('active', t===name); });
   document.querySelectorAll('.tab').forEach((el,i) => el.classList.toggle('active', names[i]===name));
   if (name==='dashboard') renderMainChart();
   if (name==='history')   renderHistory();
   if (name==='deliveries') renderDeliveries();
+  if (name==='boiler')    { prefillIncident(); renderIncidents(); }
   if (name==='weather')   { renderCorrChart(); renderWxPeriods(); renderForecast(); }
 };
 
@@ -569,6 +601,63 @@ window.deleteDelivery = async function(id) {
   await supabase.from('deliveries').delete().eq('id', id);
   state.deliveries = state.deliveries.filter(d => d.id !== id);
   render(); renderDeliveries();
+};
+
+function mapIncident(r) {
+  return { id:r.id, date:r.date, code:r.code || '', level:numOrNull(r.level), temp:numOrNull(r.outside_temp), action:r.action || '' };
+}
+
+// Best guess of the tank level on a date: simulated from the last reading before it
+// when the weather model is available, else that reading as-is.
+function levelOn(date) {
+  const prev = [...state.readings].reverse().find(r => r.date <= date);
+  if (!prev) return null;
+  const model = getHeatModel();
+  if (!model || prev.date === date) return prev.level;
+  const pt = simulateTank(prev.date, prev.level / 100 * state.settings.capacity, model, Math.ceil(dayDiff(prev.date, date)) + 1)
+    .find(d => d.date === date);
+  return pt ? Math.max(0, Math.round(pt.L / state.settings.capacity * 100)) : prev.level;
+}
+
+window.prefillIncident = function() {
+  const date = document.getElementById('i-date').value;
+  if (!date) return;
+  const lvl = levelOn(date);
+  document.getElementById('i-level').value = lvl != null ? lvl : '';
+  let lo = null;
+  if (wxCache) {
+    const i = wxCache.daily.time.indexOf(date);
+    if (i >= 0) lo = wxCache.daily.temperature_2m_min[i];
+  }
+  document.getElementById('i-temp').value = lo != null ? lo.toFixed(1) : '';
+};
+
+window.logIncident = async function() {
+  const v = id => { const x = parseFloat(document.getElementById(id).value); return isNaN(x) ? null : x; };
+  const date = document.getElementById('i-date').value, code = document.getElementById('i-code').value.trim();
+  const action = document.getElementById('i-action').value.trim(), level = v('i-level'), temp = v('i-temp');
+  const msg = document.getElementById('i-msg');
+  const bad = t => { msg.style.color = '#791F1F'; msg.textContent = t; };
+  if (!date || (!code && !action)) return bad('Please enter a date and an error code or what happened.');
+  if (level != null && (level < 0 || level > 100)) return bad('Tank level must be 0–100.');
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('incidents').insert({
+    user_id: uid, date, code: code || null, level, outside_temp: temp, action: action || null
+  }).select().single();
+  if (error) return bad(error.message);
+  state.incidents.push(mapIncident(data));
+  state.incidents.sort((a, b) => a.date.localeCompare(b.date));
+  ['i-code','i-action'].forEach(id => document.getElementById(id).value = '');
+  msg.style.color = '#3B6D11'; msg.textContent = 'Incident saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  renderIncidents();
+};
+
+window.deleteIncident = async function(id) {
+  if (!confirm('Delete this incident?')) return;
+  await supabase.from('incidents').delete().eq('id', id);
+  state.incidents = state.incidents.filter(i => i.id !== id);
+  renderIncidents();
 };
 
 window.deleteReading = async function(id) {
@@ -930,7 +1019,7 @@ function getHeatModel() {
   if (!wxCache) return null;
   const pts = weatherPoints();
   const heatPts = pts.filter(q => q.x >= 1);
-  if (!heatPts.length) return null;
+  if (pts.length < 2 || !heatPts.length) return null;  // one period is too little to forecast from
   const base = getBaseline().L;
   const k = fitK(pts, base);
   if (!k) return null;
@@ -1411,6 +1500,49 @@ function renderForecast() {
   hl.innerHTML = row('All readings', heatLossW(model.k), `${model.k.toFixed(2)} L/HDD`)
     + seasons.map(x => row(`Heating season ${x.season}`, x.w, `${x.k.toFixed(2)} L/HDD · ${x.n} periods`)).join('')
     + `<div class="hint" style="margin-top:8px">Heat the house loses per °C of temperature difference, assuming a ${Math.round(BOILER_EFF*100)}% efficient boiler and ${KWH_PER_KG} kWh/kg. Lower is better: draught-proofing or insulation should show up as a drop from one season to the next.</div>`;
+}
+
+function renderIncidents() {
+  const el = document.getElementById('incident-list');
+  if (!el) return;
+  const mono = "font-family:'Courier New',monospace", st = state.settings;
+  const list = [...state.incidents].reverse();
+  el.innerHTML = !list.length
+    ? '<div style="font-size:13px;color:var(--t2);padding:8px 0;font-family:monospace">No incidents logged.</div>'
+    : list.map(i => `<div class="row" style="align-items:flex-start"><div style="min-width:0">
+        <div><span style="${mono};font-size:13px">${i.date}</span> ${i.code ? `<span class="badge b-danger">${esc(i.code)}</span>` : ''}</div>
+        <div style="font-size:11px;color:var(--t2);margin-top:3px;${mono}">${[i.level != null ? 'tank '+i.level+'%' : null, i.temp != null ? i.temp+'°C' : null].filter(Boolean).join(' · ')}${i.action ? '<br>'+esc(i.action) : ''}</div></div>
+        <button class="btn-del" style="flex-shrink:0;margin-left:12px" onclick="deleteIncident('${i.id}')">Delete</button></div>`).join('');
+
+  // Do faults cluster at low levels, in the cold, or both?
+  const sum = document.getElementById('i-summary');
+  const known = state.incidents.filter(i => i.level != null && i.temp != null);
+  const low = i => i.level < st.safetyPct, cold = i => i.temp < RISK_TEMP;
+  if (!state.incidents.length) sum.textContent = 'Log incidents to see whether they happen at low tank levels or in cold weather.';
+  else if (!known.length) sum.textContent = 'Add the tank level and temperature to incidents to see a pattern.';
+  else {
+    const n = known.length, nl = known.filter(low).length, nc = known.filter(cold).length, nb = known.filter(i => low(i) && cold(i)).length;
+    const verdict = nb === n ? 'Every one happened with a low tank in cold weather: keep the tank above the safety floor in winter.'
+      : nl === n ? 'All happened with a low tank, whatever the weather.'
+      : nc === n ? 'All happened in cold weather, including with a fuller tank, so the boiler or supply line may be worth checking.'
+      : n < 3 ? 'Too few incidents for a clear pattern yet.' : 'No single cause stands out yet.';
+    sum.innerHTML = `${n} incident${n>1?'s':''} with level and temperature: <strong>${nl}</strong> below ${st.safetyPct}% tank, <strong>${nc}</strong> below ${RISK_TEMP}°C, <strong>${nb}</strong> both. ${verdict}`;
+  }
+
+  const canvas = document.getElementById('incChart');
+  if (charts.inc) { charts.inc.destroy(); charts.inc = null; }
+  if (!known.length) return;
+  const { textCol, gridCol } = chartColors();
+  const temps = known.map(i => i.temp), xMin = Math.min(-5, ...temps) - 1, xMax = Math.max(20, ...temps) + 1;
+  charts.inc = new Chart(canvas, { type:'scatter', data:{ datasets:[
+      { label:'Incident', data: known.map(i => ({ x:i.temp, y:i.level, i })), backgroundColor:'rgba(226,75,74,0.7)', borderColor:'#A32D2D', pointRadius:7 },
+      { type:'line', label:'Safety floor', data:[{x:xMin,y:st.safetyPct},{x:xMax,y:st.safetyPct}], borderColor:'rgba(186,117,23,0.7)', borderDash:[4,3], borderWidth:1, pointRadius:0 },
+      { type:'line', label:'Cold', data:[{x:RISK_TEMP,y:0},{x:RISK_TEMP,y:100}], borderColor:'rgba(24,95,165,0.6)', borderDash:[4,3], borderWidth:1, pointRadius:0 } ] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ filter: c => c.dataset.label==='Incident',
+        callbacks:{ label: c => [`${c.raw.i.date} ${c.raw.i.code}`, `Tank ${c.parsed.y}% · ${c.parsed.x}°C`] } } },
+      scales:{ x:{ min:xMin, max:xMax, title:{display:true,text:'Outside temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
+               y:{ min:0, max:100, title:{display:true,text:'Tank level (%)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} } } } });
 }
 
 function renderHistory() {
