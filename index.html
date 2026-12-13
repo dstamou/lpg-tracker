@@ -138,6 +138,10 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
         <span id="legend-temp" style="display:none"><span class="lsq" style="background:#E24B4A"></span>Avg temp (°C)</span>
       </div>
       <div style="position:relative;width:100%;height:220px"><canvas id="mainChart"></canvas></div>
+      <div style="margin-top:18px">
+        <div class="sl" id="outlook-title">Season outlook</div>
+        <div id="outlook"></div>
+      </div>
     </div>
 
     <!-- WEATHER -->
@@ -990,6 +994,54 @@ function heatLossBySeason() {
   }).filter(x => x.k).sort((a, b) => a.season.localeCompare(b.season));
 }
 
+// ── SEASON OUTLOOK ───────────────────────────────────────────────────
+
+// End of the current (or next) heating season: 30 April, or 31 October south of the equator.
+function heatingSeason(todayStr) {
+  const south = state.settings.lat != null && state.settings.lat < 0;
+  const y = +todayStr.slice(0, 4), md = todayStr.slice(5);
+  const [startMd, endMd] = south ? ['05-01', '10-31'] : ['10-01', '04-30'];
+  if (!south) {
+    if (md <= endMd) return { start: todayStr, end: `${y}-${endMd}`, label: `${y-1}/${String(y).slice(2)}` };
+    const st = md >= startMd ? todayStr : `${y}-${startMd}`;
+    return { start: st, end: `${y+1}-${endMd}`, label: `${y}/${String(y+1).slice(2)}`, upcoming: md < startMd };
+  }
+  if (md > endMd) return { start: `${y+1}-${startMd}`, end: `${y+1}-${endMd}`, label: `${y+1}`, upcoming: true };
+  return { start: md >= startMd ? todayStr : `${y}-${startMd}`, end: `${y}-${endMd}`, label: `${y}`, upcoming: md < startMd };
+}
+
+// Level a delivery fills to: the median of past post-fill levels, capped at the maximum.
+function fillTarget() {
+  const v = state.deliveries.map(d => d.after).filter(x => x != null).sort((a, b) => a - b);
+  return Math.min(MAX_FILL, v.length ? v[Math.floor(v.length / 2)] : 80);
+}
+
+// Expected use, cost and refills from today to the end of the heating season.
+function getOutlook() {
+  const f = getForecast();
+  if (!f || f.todayL == null) return null;
+  const st = state.settings, cap = st.capacity, model = f.model, price = getPrice();
+  const season = heatingSeason(wxCache.today);
+  const floorL = st.safetyPct / 100 * cap, targetL = fillTarget() / 100 * cap;
+  let L = f.todayL, date = wxCache.today, totalL = 0;
+  const months = {}, refills = [];
+  while (date < season.end) {
+    date = addDays(date, 1);
+    const h = hddOn(date), hdd = h ? h.h : 0, use = model.base + model.k * hdd;
+    L -= use;
+    if (date >= season.start) {
+      totalL += use;
+      const m = (months[date.slice(0, 7)] ||= { L: 0, hdd: 0, days: 0 });
+      m.L += use; m.hdd += hdd; m.days++;
+    }
+    if (L <= floorL) {
+      refills.push({ date, orderBy: addDays(date, -Math.ceil(st.leadDays)), litres: targetL - L, cost: (targetL - L) * price });
+      L = targetL;
+    }
+  }
+  return { season, totalL, cost: totalL * price, price, refills, endL: L, months: Object.entries(months) };
+}
+
 // ── REFILL ALERTS ────────────────────────────────────────────────────
 
 function seasonOf(date) {
@@ -1094,6 +1146,7 @@ function render() {
   document.getElementById('status-badge').innerHTML = sh;
   document.getElementById('alert-box').innerHTML   = ah;
   renderMainChart();
+  renderOutlook();
 }
 
 function renderCorrChart() {
@@ -1306,6 +1359,26 @@ window.checkQuote = function() {
   el.innerHTML = cmp(last.p, `last delivery on ${last.d.date}`) + cmp(avg, `average of ${past.length}`) + cmp(min.p, `cheapest, ${min.d.date}`)
     + `<div style="color:var(--t2)">A typical ${Math.round(state.settings.capacity*0.6)} L fill (25% → 85%): ${cur}${(q*state.settings.capacity*0.6).toFixed(0)} (${(q > last.p ? '+' : '')}${cur}${((q-last.p)*state.settings.capacity*0.6).toFixed(0)} vs last price)</div>`;
 };
+
+function renderOutlook() {
+  const el = document.getElementById('outlook');
+  if (!el) return;
+  const o = getOutlook();
+  if (!o) { el.innerHTML = '<div class="hint">Needs your location and a few readings in heating weather.</div>'; return; }
+  const cur = state.settings.currency, mono = "font-family:'Courier New',monospace";
+  const fmt = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
+  const mName = ym => new Date(ym+'-01T00:00:00').toLocaleDateString(undefined,{month:'short',year:'2-digit'});
+  document.getElementById('outlook-title').textContent = `Heating season ${o.season.label} · ${o.season.upcoming ? 'expected' : 'rest of season'}`;
+  const buy = o.refills.reduce((t, r) => t + r.cost, 0);
+  el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px">
+      <div class="metric"><div class="ml">Gas to ${fmt(o.season.end)}</div><div class="mv">${Math.round(o.totalL)} L</div><div class="ms">${cur}${Math.round(o.cost)} at ${cur}${o.price.toFixed(3)}/L</div></div>
+      <div class="metric"><div class="ml">Refills</div><div class="mv">${o.refills.length}</div><div class="ms">${cur}${Math.round(buy)} to buy</div></div>
+      <div class="metric"><div class="ml">Left on ${fmt(o.season.end)}</div><div class="mv">${Math.round(o.endL / state.settings.capacity * 100)}%</div><div class="ms">${Math.round(o.endL)} L</div></div>
+    </div>`
+    + o.refills.map(r => `<div class="row"><div>Refill ~${fmt(r.date)} <span style="font-size:11px;color:var(--t2);${mono}">order by ${fmt(r.orderBy)}</span></div><div style="${mono};font-size:12px">${Math.round(r.litres)} L · ${cur}${Math.round(r.cost)}</div></div>`).join('')
+    + `<div style="margin-top:8px">` + o.months.map(([ym, m]) => `<div class="row"><div style="${mono};font-size:12px">${mName(ym)}</div><div style="font-size:12px;color:var(--t2);${mono}">${Math.round(m.hdd)} HDD · ${Math.round(m.L)} L · ${cur}${Math.round(m.L * o.price)}</div></div>`).join('') + `</div>`
+    + `<div class="hint" style="margin-top:8px">Uses the 15-day forecast, then 3-year average weather for each date, your ${state.settings.safetyPct}% safety floor and refills to ${fillTarget()}%. Prices at the latest ${cur}/L.</div>`;
+}
 
 function renderForecast() {
   const el = document.getElementById('wx-model'), hl = document.getElementById('wx-heatloss');
