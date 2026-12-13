@@ -57,8 +57,8 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
 .btn-sm:hover{background:var(--bg2)}
 .btn-del{background:transparent;border:0.5px solid #F09595;border-radius:var(--r-md);padding:4px 10px;font-size:11px;color:var(--red);cursor:pointer;font-family:'Courier New',monospace}
 .btn-del:hover{background:var(--red-l)}
-.tab-bar{display:flex;border-bottom:0.5px solid var(--bdr);margin-bottom:16px}
-.tab{padding:8px 13px;font-size:12px;color:var(--t2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-0.5px;font-family:'Courier New',monospace;transition:color .15s}
+.tab-bar{display:flex;border-bottom:0.5px solid var(--bdr);margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
+.tab{flex-shrink:0;padding:8px 13px;font-size:12px;color:var(--t2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-0.5px;font-family:'Courier New',monospace;transition:color .15s}
 .tab:hover{color:var(--t1)}
 .tab.active{color:var(--t1);border-bottom-color:var(--t1)}
 .tab-content{display:none}
@@ -115,6 +115,7 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
       <div class="tab active" onclick="switchTab('dashboard')">Dashboard</div>
       <div class="tab" onclick="switchTab('weather')">Weather</div>
       <div class="tab" onclick="switchTab('log')">Log reading</div>
+      <div class="tab" onclick="switchTab('deliveries')">Deliveries</div>
       <div class="tab" onclick="switchTab('history')">History</div>
       <div class="tab" onclick="switchTab('settings')">Settings</div>
     </div>
@@ -162,6 +163,48 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
       </div>
       <button class="btn" onclick="logReading()">Save reading</button>
       <div style="font-size:12px;margin-top:7px" id="log-msg"></div>
+    </div>
+
+    <!-- DELIVERIES -->
+    <div class="tab-content" id="tab-deliveries">
+      <div class="sl">Log a delivery</div>
+      <div class="hint">Copy the figures from the invoice. Anything left blank is worked out where possible.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>Date</label><input type="date" id="d-date"></div>
+        <div class="field"><label>Supplier</label><input type="text" id="d-supplier" placeholder="e.g. Petrogaz"></div>
+        <div class="field"><label>Litres delivered</label><input type="number" id="d-litres" step="0.01" oninput="previewDelivery()"></div>
+        <div class="field"><label>Litres at 15 °C</label><input type="number" id="d-l15" step="0.01" oninput="previewDelivery()"></div>
+        <div class="field"><label>Kilograms</label><input type="number" id="d-kg" step="0.01" oninput="previewDelivery()"></div>
+        <div class="field"><label>Specific gravity</label><input type="number" id="d-sg" step="0.0001" placeholder="e.g. 0.5100" oninput="previewDelivery()"></div>
+        <div class="field"><label>Net amount (excl. VAT)</label><input type="number" id="d-net" step="0.01" oninput="previewDelivery()"></div>
+        <div class="field"><label>VAT amount</label><input type="number" id="d-vat" step="0.01" oninput="previewDelivery()"></div>
+        <div class="field"><label>Total (incl. VAT)</label><input type="number" id="d-total" step="0.01" oninput="previewDelivery()"></div>
+        <div class="field"></div>
+        <div class="field"><label>Gauge before (%)</label><input type="number" id="d-before" min="0" max="100" oninput="previewDelivery()"></div>
+        <div class="field"><label>Gauge after (%)</label><input type="number" id="d-after" min="0" max="100" oninput="previewDelivery()"></div>
+        <div class="field" style="grid-column:1/-1"><label>Note (optional)</label><input type="text" id="d-note"></div>
+      </div>
+      <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--t2);margin-top:10px;font-family:'Courier New',monospace">
+        <input type="checkbox" id="d-asreadings" checked> Also save the gauge levels as readings</label>
+      <div id="d-preview" style="margin-top:10px"></div>
+      <button class="btn" onclick="logDelivery()">Save delivery</button>
+      <div style="font-size:12px;margin-top:7px" id="d-msg"></div>
+
+      <div style="margin-top:20px">
+        <div class="sl">Price history (incl. VAT)</div>
+        <div style="position:relative;width:100%;height:200px"><canvas id="priceChart"></canvas></div>
+      </div>
+      <div style="margin-top:16px">
+        <div class="sl">Check a quote</div>
+        <div style="display:grid;grid-template-columns:1fr;gap:8px">
+          <div class="field"><label>Quoted price per litre, incl. VAT</label><input type="number" id="q-price" step="0.001" oninput="checkQuote()"></div>
+        </div>
+        <div id="q-result" style="font-size:12px;margin-top:8px;line-height:1.6"></div>
+      </div>
+      <div style="margin-top:16px">
+        <div class="sl">All deliveries</div>
+        <div id="delivery-list"></div>
+      </div>
     </div>
 
     <!-- HISTORY -->
@@ -223,9 +266,12 @@ const DEFAULT_SETTINGS = () => ({
   capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null,
   alertMode:'auto', leadDays:7, safetyPct:25, winterPct:35, shoulderPct:30, summerPct:20
 });
+const DEFAULT_SG = 0.51;   // propane, kg/L, used until a delivery gives the real gravity
+const MAX_FILL   = 85;    // % — tanks should not be filled above this
+const GAUGE_ERR  = 5;     // ± percentage points a float gauge is typically accurate to
 const RISK_TEMP = 5; // °C: below this, a low tank may not vaporise enough gas for the boiler
 
-let state = { settings: DEFAULT_SETTINGS(), readings: [] };
+let state = { settings: DEFAULT_SETTINGS(), readings: [], deliveries: [] };
 let charts = {};
 let wxCache = null;
 
@@ -272,7 +318,7 @@ async function handleSignedIn(user) {
 function handleSignedOut() {
   document.getElementById('auth-screen').style.display = '';
   document.querySelector('.wrap').style.display = 'none';
-  state = { settings: DEFAULT_SETTINGS(), readings:[] };
+  state = { settings: DEFAULT_SETTINGS(), readings:[], deliveries:[] };
   wxCache = null;
   setAuthMsg('', '');
 }
@@ -294,7 +340,7 @@ async function loadFromSupabase(uid) {
   }
 
   const { data: rData } = await supabase
-    .from('readings').select('*').eq('user_id', uid).order('date', { ascending: true });
+    .from('readings').select('*').eq('user_id', uid).order('date', { ascending: true }).order('created_at', { ascending: true });
   if (rData) {
     state.readings = rData.map(r => ({
       id: r.id,
@@ -305,7 +351,12 @@ async function loadFromSupabase(uid) {
     }));
   }
 
+  const { data: dData } = await supabase
+    .from('deliveries').select('*').eq('user_id', uid).order('date', { ascending: true });
+  if (dData) state.deliveries = dData.map(mapDelivery);
+
   hydrateSettingsForm();
+  document.getElementById('d-date').value = new Date().toISOString().split('T')[0];
   document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
   const email = (await supabase.auth.getUser()).data.user?.email || '';
   document.getElementById('app-sub').textContent = email;
@@ -374,11 +425,12 @@ async function migrateFromLocalStorage(uid) {
 // ── TAB NAVIGATION ───────────────────────────────────────────────────
 
 window.switchTab = function(name) {
-  const names = ['dashboard','weather','log','history','settings'];
+  const names = ['dashboard','weather','log','deliveries','history','settings'];
   names.forEach(t => { document.getElementById('tab-'+t).classList.toggle('active', t===name); });
   document.querySelectorAll('.tab').forEach((el,i) => el.classList.toggle('active', names[i]===name));
   if (name==='dashboard') renderMainChart();
   if (name==='history')   renderHistory();
+  if (name==='deliveries') renderDeliveries();
   if (name==='weather')   { renderCorrChart(); renderWxPeriods(); }
 };
 
@@ -406,6 +458,92 @@ window.logReading = async function() {
   msg.style.color = '#3B6D11'; msg.textContent = 'Reading saved!';
   setTimeout(() => msg.textContent = '', 2500);
   render();
+};
+
+const numOrNull = v => v == null || v === '' ? null : +v;
+function mapDelivery(r) {
+  return { id:r.id, date:r.date, litres:+r.litres, litres15:numOrNull(r.litres_15c), kg:numOrNull(r.kg),
+           sg:numOrNull(r.specific_gravity), net:numOrNull(r.net_amount), vat:numOrNull(r.vat), total:numOrNull(r.total),
+           supplier:r.supplier || '', before:numOrNull(r.level_before), after:numOrNull(r.level_after), note:r.note || '' };
+}
+
+function readDeliveryForm() {
+  const v = id => { const x = parseFloat(document.getElementById(id).value); return isNaN(x) ? null : x; };
+  return { date: document.getElementById('d-date').value, supplier: document.getElementById('d-supplier').value.trim(),
+           litres:v('d-litres'), litres15:v('d-l15'), kg:v('d-kg'), sg:v('d-sg'), net:v('d-net'), vat:v('d-vat'),
+           total:v('d-total'), before:v('d-before'), after:v('d-after'), note: document.getElementById('d-note').value.trim() };
+}
+
+// Fill in what can be derived from the other invoice figures.
+function completeDelivery(d) {
+  const o = { ...d };
+  if (o.total == null && o.net != null && o.vat != null) o.total = +(o.net + o.vat).toFixed(2);
+  const volForMass = o.litres15 ?? o.litres;
+  if (o.sg == null && o.kg != null && volForMass) o.sg = +(o.kg / volForMass).toFixed(4);
+  if (o.kg == null && o.sg != null && volForMass) o.kg = +(o.sg * volForMass).toFixed(1);
+  return o;
+}
+
+function deliveryUnitPrices(d) {
+  return { perL: d.total != null && d.litres ? d.total / d.litres : null,
+           perKg: d.total != null && d.kg ? d.total / d.kg : null };
+}
+
+window.previewDelivery = function() {
+  const d = completeDelivery(readDeliveryForm());
+  const cur = state.settings.currency, el = document.getElementById('d-preview');
+  const parts = [];
+  const { perL, perKg } = deliveryUnitPrices(d);
+  if (perL)  parts.push(`${cur}${perL.toFixed(3)}/L`);
+  if (perKg) parts.push(`${cur}${perKg.toFixed(3)}/kg`);
+  if (d.sg && !document.getElementById('d-sg').value) parts.push(`SG ${d.sg.toFixed(3)}`);
+  let html = parts.length ? `<div class="hint" style="margin:0">Works out at ${parts.join(' · ')} incl. VAT</div>` : '';
+  if (d.after != null && d.after > MAX_FILL)
+    html += `<div class="alert a-warn" style="margin-top:6px"><div class="dot d-warn"></div><div>Filled to ${d.after}%, above the ${MAX_FILL}% maximum. The tank needs room for the liquid to expand as it warms.</div></div>`;
+  el.innerHTML = html;
+};
+
+window.logDelivery = async function() {
+  const d = completeDelivery(readDeliveryForm());
+  const msg = document.getElementById('d-msg');
+  const bad = t => { msg.style.color = '#791F1F'; msg.textContent = t; };
+  if (!d.date || !d.litres || d.litres <= 0) return bad('Please enter the date and litres delivered.');
+  if ([d.before, d.after].some(x => x != null && (x < 0 || x > 100))) return bad('Gauge levels must be 0–100.');
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('deliveries').insert({
+    user_id: uid, date: d.date, litres: d.litres, litres_15c: d.litres15, kg: d.kg, specific_gravity: d.sg,
+    net_amount: d.net, vat: d.vat, total: d.total, supplier: d.supplier || null,
+    level_before: d.before, level_after: d.after, note: d.note || null
+  }).select().single();
+  if (error) return bad(error.message);
+  state.deliveries.push(mapDelivery(data));
+  state.deliveries.sort((a, b) => a.date.localeCompare(b.date));
+
+  if (document.getElementById('d-asreadings').checked) {
+    const { perL } = deliveryUnitPrices(d);
+    const rows = [];
+    if (d.before != null) rows.push({ user_id: uid, date: d.date, level: d.before, note: 'Before delivery' });
+    if (d.after  != null) rows.push({ user_id: uid, date: d.date, level: d.after, price: perL ? +perL.toFixed(4) : null, note: 'After delivery' });
+    // Insert one at a time so created_at orders "before" ahead of "after" on the same date.
+    for (const row of rows) {
+      const { data: r, error: rErr } = await supabase.from('readings').insert(row).select().single();
+      if (rErr) return bad('Delivery saved, but the readings failed: ' + rErr.message);
+      state.readings.push({ id:r.id, date:r.date, level:+r.level, price:r.price!=null?+r.price:null, note:r.note||'' });
+    }
+    state.readings.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  ['d-supplier','d-litres','d-l15','d-kg','d-sg','d-net','d-vat','d-total','d-before','d-after','d-note'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('d-preview').innerHTML = '';
+  msg.style.color = '#3B6D11'; msg.textContent = 'Delivery saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  render(); renderDeliveries();
+};
+
+window.deleteDelivery = async function(id) {
+  if (!confirm('Delete this delivery? Readings saved with it are kept.')) return;
+  await supabase.from('deliveries').delete().eq('id', id);
+  state.deliveries = state.deliveries.filter(d => d.id !== id);
+  render(); renderDeliveries();
 };
 
 window.deleteReading = async function(id) {
@@ -589,8 +727,43 @@ function wxForPeriod(start, end) {
   return { avgTemp:mean(temps), avgHDD:mean(hdds), lastHi:hi[lastI], lastLo:lo[lastI] };
 }
 
+// Latest known price per litre incl. VAT: the most recent of delivery invoices and
+// prices entered with readings, falling back to the default in Settings.
+function getPrice() {
+  const c = [
+    ...state.readings.filter(r => r.price).map(r => ({ date:r.date, p:r.price, rank:0 })),
+    ...state.deliveries.map(d => ({ date:d.date, p:deliveryUnitPrices(d).perL, rank:1 })).filter(x => x.p)
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank);
+  return c.length ? c[c.length-1].p : state.settings.price;
+}
+
+// Specific gravity (kg/L) from the latest invoice that has it, else propane's.
+function getDensity() {
+  const d = [...state.deliveries].reverse().find(d => d.sg);
+  return d ? d.sg : DEFAULT_SG;
+}
+
+// Compare the gauge's rise across a delivery with the litres actually delivered.
+function gaugeCheck(d) {
+  let before = d.before, after = d.after, inferred = false;
+  const near = r => Math.abs(new Date(r.date) - new Date(d.date)) <= 3*86400000;
+  if (before == null) {
+    const r = [...state.readings].reverse().find(r => r.date < d.date && near(r));
+    if (r) { before = r.level; inferred = true; }
+  }
+  if (after == null && before != null) {
+    const r = state.readings.find(r => r.date >= d.date && near(r) && r.level > before);
+    if (r) { after = r.level; inferred = true; }
+  }
+  if (before == null || after == null) return null;
+  const expected = d.litres / state.settings.capacity * 100;
+  const shown = after - before;
+  return { before, after, expected, shown, diff: shown - expected, inferred,
+           impliedCapacity: shown > 0 ? d.litres / (shown / 100) : null };
+}
+
 function getStats() {
-  const { readings, settings: { capacity, price:dp } } = state;
+  const { readings, settings: { capacity } } = state;
   if (!readings.length) return null;
   const latest = readings[readings.length-1];
   const latestL = Math.round(latest.level / 100 * capacity);
@@ -603,7 +776,7 @@ function getStats() {
   let dailyL = null, dailyCost = null;
   if (pairs.length) {
     dailyL    = pairs.reduce((s, p) => s+p.used, 0) / pairs.reduce((s, p) => s+p.days, 0);
-    dailyCost = dailyL * (latest.price || dp);
+    dailyCost = dailyL * getPrice();
   }
   const daysLeft  = dailyL ? Math.round(latestL / dailyL) : null;
   const emptyDate = daysLeft ? new Date(new Date(latest.date).getTime() + daysLeft*86400000) : null;
@@ -659,7 +832,7 @@ function render() {
     renderMainChart(); return;
   }
   document.getElementById('m-level').textContent   = s.latestPct+'%';
-  document.getElementById('m-liters').textContent  = s.latestL+' L · '+Math.round(s.latestL*0.525)+' kg';
+  document.getElementById('m-liters').textContent  = s.latestL+' L · '+Math.round(s.latestL*getDensity())+' kg';
   document.getElementById('m-days').textContent    = s.daysLeft != null ? '~'+s.daysLeft+' days' : '—';
   document.getElementById('m-edate').textContent   = s.emptyDate ? 'Empty ~'+s.emptyDate.toLocaleDateString(undefined,{day:'numeric',month:'short'}) : 'Need 2+ readings';
   document.getElementById('m-daily').textContent   = s.dailyL   != null ? s.dailyL.toFixed(1)+' L/day' : '—';
@@ -729,7 +902,7 @@ function renderWxPeriods() {
   if (!el) return;
   const periods = getPeriods();
   if (!wxCache || !periods.length) { el.innerHTML = '<div style="font-size:12px;color:var(--t2);padding:6px 0">'+(wxCache?'Add 2+ readings to see breakdown.':'Set your location in Settings first.')+'</div>'; return; }
-  const cur = state.settings.currency, price = state.settings.price;
+  const cur = state.settings.currency, price = getPrice();
   el.innerHTML = periods.map(p => {
     const wx   = wxForPeriod(p.start, p.end);
     const cost = (p.dailyL * p.days * price);
@@ -801,6 +974,90 @@ function renderMainChart() {
       scales } });
 }
 
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const chartColors = () => {
+  const isDark = matchMedia('(prefers-color-scheme:dark)').matches;
+  return { textCol: isDark ? '#9c9a92' : '#73726c', gridCol: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' };
+};
+
+function renderDeliveries() {
+  const el = document.getElementById('delivery-list');
+  if (!el) return;
+  const cur = state.settings.currency, mono = "font-family:'Courier New',monospace";
+  const list = [...state.deliveries].reverse();
+  el.innerHTML = !list.length
+    ? '<div style="font-size:13px;color:var(--t2);padding:8px 0;font-family:monospace">No deliveries yet.</div>'
+    : list.map(d => {
+      const { perL, perKg } = deliveryUnitPrices(d);
+      const g = gaugeCheck(d);
+      const lines = [
+        [d.litres+' L', d.litres15!=null ? d.litres15+' L @15°C' : null, d.kg!=null ? d.kg+' kg' : null, d.sg!=null ? 'SG '+d.sg : null].filter(Boolean).join(' · '),
+        [d.net!=null ? 'net '+cur+d.net.toFixed(2) : null, d.vat!=null ? 'VAT '+cur+d.vat.toFixed(2) : null, d.total!=null ? 'total '+cur+d.total.toFixed(2) : null].filter(Boolean).join(' · ')
+      ].filter(Boolean);
+      if (g) {
+        const ok = Math.abs(g.diff) <= GAUGE_ERR;
+        const verdict = ok ? 'consistent with the delivery'
+          : `gauge ${g.diff > 0 ? 'over' : 'under'}-reads by ~${Math.abs(g.diff).toFixed(0)} pts`;
+        lines.push(`<span style="color:${ok ? 'var(--green)' : 'var(--amber)'}">Gauge ${g.before}% → ${g.after}% (+${g.shown.toFixed(0)} pts, expected +${g.expected.toFixed(0)}): ${verdict}${g.impliedCapacity && !ok ? ` · implies ~${Math.round(g.impliedCapacity)} L tank` : ''}${g.inferred ? ' · from nearby readings' : ''}</span>`);
+      }
+      const over = d.after != null && d.after > MAX_FILL ? ` <span class="badge b-warn">filled to ${d.after}%</span>` : '';
+      return `<div class="row" style="align-items:flex-start"><div style="min-width:0">
+        <div><span style="${mono};font-size:13px">${d.date}</span>${d.supplier ? ` <span style="font-size:12px;color:var(--t2)">${esc(d.supplier)}</span>` : ''}${over}</div>
+        <div style="font-size:11px;color:var(--t2);margin-top:3px;${mono};line-height:1.6">${lines.join('<br>')}${d.note ? '<br>'+esc(d.note) : ''}</div></div>
+        <div style="text-align:right;flex-shrink:0;margin-left:12px"><div style="font-size:13px">${perL ? cur+perL.toFixed(3)+'/L' : '—'}</div>
+        <div style="font-size:11px;color:var(--t2);${mono}">${perKg ? cur+perKg.toFixed(3)+'/kg' : ''}</div>
+        <button class="btn-del" style="margin-top:6px" onclick="deleteDelivery('${d.id}')">Delete</button></div></div>`;
+    }).join('');
+  renderPriceChart();
+  checkQuote();
+}
+
+function renderPriceChart() {
+  const canvas = document.getElementById('priceChart');
+  if (!canvas) return;
+  if (charts.price) { charts.price.destroy(); charts.price = null; }
+  const { textCol, gridCol } = chartColors();
+  const pts = state.deliveries.map(d => ({ d, ...deliveryUnitPrices(d) })).filter(x => x.perL);
+  if (!pts.length) {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = textCol; ctx.font = '12px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillText('Log a delivery with its total to see price history', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+  const cur = state.settings.currency;
+  const datasets = [{ label:'per L', data: pts.map(x => +x.perL.toFixed(3)), borderColor:'#185FA5', backgroundColor:'#185FA5', pointRadius:4, tension:0, yAxisID:'y' }];
+  const hasKg = pts.some(x => x.perKg);
+  if (hasKg) datasets.push({ label:'per kg', data: pts.map(x => x.perKg ? +x.perKg.toFixed(3) : null), borderColor:'#BA7517', backgroundColor:'#BA7517', borderDash:[4,3], pointRadius:3, tension:0, yAxisID:'y2', spanGaps:true });
+  const scales = {
+    y: { position:'left', title:{display:true,text:cur+'/L',color:textCol,font:{size:10}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
+    x: { ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} }
+  };
+  if (hasKg) scales.y2 = { position:'right', title:{display:true,text:cur+'/kg',color:'#BA7517',font:{size:10}}, ticks:{color:'#BA7517',font:{size:10}}, grid:{display:false} };
+  charts.price = new Chart(canvas, { type:'line', data:{ labels: pts.map(x => x.d.date), datasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:hasKg, labels:{color:textCol,boxWidth:10,font:{size:10}}},
+        tooltip:{ callbacks:{ label: ctx => ` ${cur}${ctx.parsed.y} ${ctx.dataset.label}`, afterBody: items => pts[items[0].dataIndex].d.supplier || '' } } },
+      scales } });
+}
+
+window.checkQuote = function() {
+  const el = document.getElementById('q-result');
+  if (!el) return;
+  const q = parseFloat(document.getElementById('q-price').value);
+  const cur = state.settings.currency;
+  const past = state.deliveries.map(d => ({ d, p: deliveryUnitPrices(d).perL })).filter(x => x.p);
+  if (isNaN(q)) { el.innerHTML = past.length ? '' : '<span style="color:var(--t2)">Log deliveries with totals to compare quotes against.</span>'; return; }
+  if (!past.length) { el.innerHTML = '<span style="color:var(--t2)">No past deliveries with prices to compare against yet.</span>'; return; }
+  const last = past[past.length-1], min = past.reduce((a, b) => b.p < a.p ? b : a);
+  const avg = past.reduce((s, x) => s + x.p, 0) / past.length;
+  const cmp = (ref, label) => { const pct = (q - ref) / ref * 100;
+    const col = pct > 2 ? 'var(--red)' : pct < -2 ? 'var(--green)' : 'var(--t2)';
+    return `<div><span style="color:${col}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span> vs ${label} (${cur}${ref.toFixed(3)}/L)</div>`; };
+  el.innerHTML = cmp(last.p, `last delivery on ${last.d.date}`) + cmp(avg, `average of ${past.length}`) + cmp(min.p, `cheapest, ${min.d.date}`)
+    + `<div style="color:var(--t2)">A typical ${Math.round(state.settings.capacity*0.6)} L fill (25% → 85%): ${cur}${(q*state.settings.capacity*0.6).toFixed(0)} (${(q > last.p ? '+' : '')}${cur}${((q-last.p)*state.settings.capacity*0.6).toFixed(0)} vs last price)</div>`;
+};
+
 function renderHistory() {
   const el = document.getElementById('history-list');
   const readings = [...state.readings].reverse();
@@ -809,7 +1066,7 @@ function renderHistory() {
     const L   = Math.round(r.level / 100 * state.settings.capacity);
     const wx  = wxCache ? wxForPeriod(r.date, r.date) : null;
     const wxStr = wx ? ` · ${wx.avgTemp.toFixed(1)}°C · ${wx.avgHDD.toFixed(1)} HDD` : '';
-    return `<div class="row"><div><span style="font-family:'Courier New',monospace;font-size:13px">${r.date}</span>${r.note?`<span style="font-size:11px;color:var(--t2);margin-left:6px">${r.note}</span>`:''}</div>
+    return `<div class="row"><div><span style="font-family:'Courier New',monospace;font-size:13px">${r.date}</span>${r.note?`<span style="font-size:11px;color:var(--t2);margin-left:6px">${esc(r.note)}</span>`:''}</div>
     <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--t2);font-family:'Courier New',monospace">${r.level}% · ${L} L${wxStr}</span><button class="btn-del" onclick="deleteReading('${r.id}')">Delete</button></div></div>`;
   }).join('');
 }
