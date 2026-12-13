@@ -48,7 +48,9 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
 .field{display:flex;flex-direction:column;gap:4px}
 .field label{font-size:11px;color:var(--t2);font-family:'Courier New',monospace}
 .field input{background:var(--bg2);border:0.5px solid var(--bdr2);border-radius:var(--r-md);padding:8px 10px;font-size:13px;color:var(--t1);font-family:'Georgia',serif;width:100%;outline:none;transition:border-color .15s}
-.field input:focus{border-color:var(--blue)}
+.field select{background:var(--bg2);border:0.5px solid var(--bdr2);border-radius:var(--r-md);padding:8px 10px;font-size:13px;color:var(--t1);font-family:'Georgia',serif;width:100%;outline:none}
+.field input:focus,.field select:focus{border-color:var(--blue)}
+.hint{font-size:11px;color:var(--t2);line-height:1.5;margin-bottom:10px}
 .btn{background:var(--t1);color:var(--bg1);border:none;border-radius:var(--r-md);padding:10px 18px;font-size:13px;font-family:'Courier New',monospace;cursor:pointer;width:100%;margin-top:8px;transition:opacity .15s}
 .btn:hover{opacity:.8}
 .btn-sm{background:transparent;border:0.5px solid var(--bdr2);border-radius:var(--r-md);padding:7px 12px;font-size:12px;color:var(--t2);cursor:pointer;font-family:'Courier New',monospace;white-space:nowrap}
@@ -174,9 +176,24 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
         <div class="field"><label>Capacity (litres)</label><input type="number" id="s-cap" placeholder="1000"></div>
         <div class="field"><label>Default price / litre</label><input type="number" id="s-price" step="0.001" placeholder="0.627"></div>
-        <div class="field"><label>Refill alert (%)</label><input type="number" id="s-alert" placeholder="25"></div>
         <div class="field"><label>Currency symbol</label><input type="text" id="s-cur" placeholder="€"></div>
       </div>
+      <div class="sl">Refill alerts</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px">
+        <div class="field" style="grid-column:1/-1"><label>Order point</label>
+          <select id="s-mode" onchange="toggleAlertFields()">
+            <option value="auto">Automatic: daily use × lead time + safety floor</option>
+            <option value="seasonal">Seasonal levels</option>
+            <option value="fixed">Single fixed level</option>
+          </select></div>
+        <div class="field" data-mode="auto"><label>Delivery lead time (days)</label><input type="number" id="s-lead" step="0.5" placeholder="7"></div>
+        <div class="field" data-mode="auto"><label>Safety floor (%)</label><input type="number" id="s-safety" placeholder="25"></div>
+        <div class="field" data-mode="seasonal"><label>Winter: Dec–Feb (%)</label><input type="number" id="s-winter" placeholder="35"></div>
+        <div class="field" data-mode="seasonal"><label>Shoulder: Mar–Apr, Oct–Nov (%)</label><input type="number" id="s-shoulder" placeholder="30"></div>
+        <div class="field" data-mode="seasonal"><label>Summer: May–Sep (%)</label><input type="number" id="s-summer" placeholder="20"></div>
+        <div class="field" data-mode="fixed"><label>Refill alert (%)</label><input type="number" id="s-alert" placeholder="25"></div>
+      </div>
+      <div class="hint" id="alert-hint"></div>
       <div class="sl">Location for weather</div>
       <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px">
         <div class="field"><label>City / location name</label><input type="text" id="s-city" placeholder="e.g. Piraeus, Greece"></div>
@@ -202,10 +219,13 @@ const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFz
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON);
 
-let state = {
-  settings: { capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null },
-  readings: []
-};
+const DEFAULT_SETTINGS = () => ({
+  capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null,
+  alertMode:'auto', leadDays:7, safetyPct:25, winterPct:35, shoulderPct:30, summerPct:20
+});
+const RISK_TEMP = 5; // °C: below this, a low tank may not vaporise enough gas for the boiler
+
+let state = { settings: DEFAULT_SETTINGS(), readings: [] };
 let charts = {};
 let wxCache = null;
 
@@ -252,7 +272,7 @@ async function handleSignedIn(user) {
 function handleSignedOut() {
   document.getElementById('auth-screen').style.display = '';
   document.querySelector('.wrap').style.display = 'none';
-  state = { settings: { capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null }, readings:[] };
+  state = { settings: DEFAULT_SETTINGS(), readings:[] };
   wxCache = null;
   setAuthMsg('', '');
 }
@@ -266,7 +286,10 @@ async function loadFromSupabase(uid) {
     state.settings = {
       capacity: +sData.capacity, price: +sData.price,
       alertPct: +sData.alert_pct, currency: sData.currency,
-      city: sData.city || '', lat: sData.lat, lon: sData.lon
+      city: sData.city || '', lat: sData.lat, lon: sData.lon,
+      alertMode: sData.alert_mode || 'auto', leadDays: +(sData.lead_days ?? 7),
+      safetyPct: +(sData.safety_pct ?? 25), winterPct: +(sData.winter_pct ?? 35),
+      shoulderPct: +(sData.shoulder_pct ?? 30), summerPct: +(sData.summer_pct ?? 20)
     };
   }
 
@@ -296,7 +319,24 @@ function hydrateSettingsForm() {
   document.getElementById('s-alert').value = state.settings.alertPct;
   document.getElementById('s-cur').value   = state.settings.currency;
   document.getElementById('s-city').value  = state.settings.city || '';
+  document.getElementById('s-mode').value     = state.settings.alertMode;
+  document.getElementById('s-lead').value     = state.settings.leadDays;
+  document.getElementById('s-safety').value   = state.settings.safetyPct;
+  document.getElementById('s-winter').value   = state.settings.winterPct;
+  document.getElementById('s-shoulder').value = state.settings.shoulderPct;
+  document.getElementById('s-summer').value   = state.settings.summerPct;
+  toggleAlertFields();
 }
+
+window.toggleAlertFields = function() {
+  const mode = document.getElementById('s-mode').value;
+  document.querySelectorAll('[data-mode]').forEach(el => el.style.display = el.dataset.mode===mode ? '' : 'none');
+  document.getElementById('alert-hint').textContent = {
+    auto: 'Order when the tank reaches the safety floor plus the gas you will use while waiting for delivery. Falls back to the seasonal levels until there are enough readings.',
+    seasonal: 'Order earlier in winter, when use is high and a low, cold tank may not supply the boiler reliably.',
+    fixed: 'One order level all year round.'
+  }[mode];
+};
 
 async function migrateFromLocalStorage(uid) {
   const raw = localStorage.getItem('lpg-v2');
@@ -378,6 +418,13 @@ window.saveSettings = async function() {
   state.settings.capacity = parseFloat(document.getElementById('s-cap').value)   || 1000;
   state.settings.price    = parseFloat(document.getElementById('s-price').value)  || 0.627;
   state.settings.alertPct = parseFloat(document.getElementById('s-alert').value)  || 25;
+  const num = (id, def) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? def : v; };
+  state.settings.alertMode   = document.getElementById('s-mode').value;
+  state.settings.leadDays    = num('s-lead', 7);
+  state.settings.safetyPct   = num('s-safety', 25);
+  state.settings.winterPct   = num('s-winter', 35);
+  state.settings.shoulderPct = num('s-shoulder', 30);
+  state.settings.summerPct   = num('s-summer', 20);
   state.settings.currency = document.getElementById('s-cur').value || '€';
   const city = document.getElementById('s-city').value.trim();
   if (city && city !== state.settings.city) { state.settings.city = city; geocodeCity(city); }
@@ -387,6 +434,12 @@ window.saveSettings = async function() {
     capacity:   state.settings.capacity,
     price:      state.settings.price,
     alert_pct:  state.settings.alertPct,
+    alert_mode: state.settings.alertMode,
+    lead_days:  state.settings.leadDays,
+    safety_pct: state.settings.safetyPct,
+    winter_pct: state.settings.winterPct,
+    shoulder_pct: state.settings.shoulderPct,
+    summer_pct: state.settings.summerPct,
     currency:   state.settings.currency,
     city:       state.settings.city,
     lat:        state.settings.lat,
@@ -448,7 +501,7 @@ async function fetchWeather(lat, lon, name) {
     // The archive API covers full history but lags ~5 days, so the last week
     // (plus current conditions) comes from the forecast API.
     const isoDay = offset => new Date(Date.now() + offset*86400000).toISOString().split('T')[0];
-    const today = isoDay(0), recentStart = isoDay(-6), archiveEnd = isoDay(-7);
+    const today = isoDay(0), recentStart = isoDay(-6), archiveEnd = isoDay(-7), fcEnd = isoDay(15);
     const start = state.readings.length ? state.readings[0].date : today;
     const getJson = async url => {
       const r = await fetch(url);
@@ -462,22 +515,31 @@ async function fetchWeather(lat, lon, name) {
       start <= archiveEnd
         ? getJson('https://archive-api.open-meteo.com/v1/archive?'+loc+'&start_date='+start+'&end_date='+archiveEnd)
         : null,
-      getJson('https://api.open-meteo.com/v1/forecast?'+loc+'&current=temperature_2m,weather_code&start_date='+fStart+'&end_date='+today)
+      getJson('https://api.open-meteo.com/v1/forecast?'+loc+'&current=temperature_2m,weather_code&start_date='+fStart+'&end_date='+fcEnd)
     ]);
     const parts = [arch?.daily, fc.daily].filter(Boolean);
+    const all = {
+      time: parts.flatMap(p => p.time),
+      max:  parts.flatMap(p => p.temperature_2m_max),
+      min:  parts.flatMap(p => p.temperature_2m_min)
+    };
+    // Location-local "today" as reported by the API (fc.current.time is local).
+    const localToday = (fc.current?.time || today).slice(0, 10);
+    const pick = keep => {
+      const idx = all.time.map((t, i) => i).filter(i => keep(all.time[i]));
+      return { time: idx.map(i => all.time[i]), temperature_2m_max: idx.map(i => all.max[i]), temperature_2m_min: idx.map(i => all.min[i]) };
+    };
     const d = {
       current: fc.current,
-      daily: {
-        time:               parts.flatMap(p => p.time),
-        temperature_2m_max: parts.flatMap(p => p.temperature_2m_max),
-        temperature_2m_min: parts.flatMap(p => p.temperature_2m_min)
-      }
+      today: localToday,
+      daily:    pick(t => t <= localToday),  // observed, up to and including today
+      forecast: pick(t => t >  localToday)   // next ~15 days
     };
     wxCache = d;
     renderCurrentWeather(d);
     renderCorrChart();
     renderWxPeriods();
-    renderMainChart();
+    render();
   } catch(e) {
     document.getElementById('wx-now').innerHTML = '<div style="font-size:12px;color:#791F1F;padding:6px 0">Could not load weather. Check your connection or location.</div>';
   }
@@ -488,7 +550,7 @@ function renderCurrentWeather(d) {
   const hdd = Math.max(0, 18-t);
   const tCol = t<5 ? '#0C447C' : t<12 ? '#185FA5' : t<20 ? '#3B6D11' : '#993C1D';
   const hddCol = hdd>10 ? '#E24B4A' : hdd>5 ? '#BA7517' : '#639922';
-  const daily = d.daily, lastI = daily.time.length-1;
+  const daily = d.daily, lastI = Math.max(0, daily.time.lastIndexOf(d.today));
   const hi = daily.temperature_2m_max[lastI], lo = daily.temperature_2m_min[lastI];
   document.getElementById('wx-now').innerHTML = `
     <div class="wx-pair">
@@ -548,6 +610,42 @@ function getStats() {
   return { latestPct:latest.level, latestL, dailyL, dailyCost, daysLeft, emptyDate, monthly:dailyCost?dailyCost*30.44:null, annual:dailyCost?dailyCost*365.25:null };
 }
 
+// ── REFILL ALERTS ────────────────────────────────────────────────────
+
+function seasonOf(date) {
+  let m = date.getMonth();
+  if (state.settings.lat != null && state.settings.lat < 0) m = (m + 6) % 12; // southern hemisphere
+  if (m === 11 || m <= 1) return 'winter';
+  if (m >= 4 && m <= 8)   return 'summer';
+  return 'shoulder';
+}
+
+// The level (in %) at which to order a refill, and how it was worked out.
+function getOrderPoint(s) {
+  const st = state.settings;
+  const season = seasonOf(new Date());
+  const seasonal = { pct: st[season+'Pct'], how: `${season} order level` };
+  if (st.alertMode === 'fixed')    return { pct: st.alertPct, how: 'your fixed alert level' };
+  if (st.alertMode === 'seasonal') return seasonal;
+  const rate = s?.dailyL;
+  if (!rate) return { ...seasonal, how: seasonal.how + ' (not enough readings for the automatic order point yet)' };
+  const leadPct = rate * st.leadDays / st.capacity * 100;
+  return { pct: Math.min(95, st.safetyPct + leadPct), leadPct,
+           how: `${st.safetyPct}% safety floor + ${leadPct.toFixed(0)}% for ${st.leadDays} days' delivery at ${rate.toFixed(1)} L/day` };
+}
+
+// Low tank + cold weather: the tank may not vaporise gas fast enough and the boiler can lock out (e.g. F.28).
+function getSupplyRisk(pct) {
+  if (!wxCache || pct >= state.settings.safetyPct) return null;
+  const days = [
+    ...wxCache.daily.time.map((t, i) => ({ t, lo: wxCache.daily.temperature_2m_min[i] })).slice(-1),
+    ...wxCache.forecast.time.map((t, i) => ({ t, lo: wxCache.forecast.temperature_2m_min[i] })).slice(0, 4)
+  ].filter(d => d.lo != null);
+  if (!days.length) return null;
+  const coldest = days.reduce((a, b) => b.lo < a.lo ? b : a);
+  return coldest.lo < RISK_TEMP ? coldest : null;
+}
+
 // ── RENDER ───────────────────────────────────────────────────────────
 
 function render() {
@@ -568,11 +666,18 @@ function render() {
   document.getElementById('m-dcost').textContent   = s.dailyCost!= null ? cur+s.dailyCost.toFixed(2)+'/day' : '—';
   document.getElementById('m-monthly').textContent = s.monthly  != null ? cur+Math.round(s.monthly) : '—';
   document.getElementById('m-annual').textContent  = s.annual   != null ? 'Est. '+cur+Math.round(s.annual)+'/yr' : '—';
-  const pct = s.latestPct, ap = state.settings.alertPct;
-  let sh, ah;
-  if (pct <= ap)      { sh='<span class="badge b-danger">Low — refill needed</span>'; ah=`<div class="alert a-danger"><div class="dot d-danger"></div><div>Tank at <strong>${pct}%</strong> — below your ${ap}% alert. Order a refill${s.daysLeft?' (~'+s.daysLeft+' days remaining)':''}.</div></div>`; }
-  else if (pct<=ap+15){ sh='<span class="badge b-warn">Getting low</span>';           ah=`<div class="alert a-warn"><div class="dot d-warn"></div><div>Tank at <strong>${pct}%</strong>. Consider scheduling a refill soon.</div></div>`; }
-  else                { sh='<span class="badge b-ok">Level OK</span>';                ah=''; }
+  const pct = s.latestPct;
+  const op  = getOrderPoint(s), ap = Math.round(op.pct);
+  const box = (cls, html) => `<div class="alert a-${cls}" style="margin-bottom:8px"><div class="dot d-${cls}"></div><div>${html}</div></div>`;
+  let sh, ah = '';
+  if (pct <= ap)      { sh='<span class="badge b-danger">Order a refill</span>'; ah=box('danger', `Tank at <strong>${pct}%</strong>, at or below the order point of <strong>${ap}%</strong> (${op.how}). Order a refill now${s.daysLeft?' (~'+s.daysLeft+' days until empty)':''}.`); }
+  else if (pct<=ap+10){ sh='<span class="badge b-warn">Getting low</span>';    ah=box('warn', `Tank at <strong>${pct}%</strong>. Order point is <strong>${ap}%</strong> (${op.how}), so plan a refill soon.`); }
+  else                { sh='<span class="badge b-ok">Level OK</span>'; }
+  const risk = getSupplyRisk(pct);
+  if (risk) {
+    sh = '<span class="badge b-danger">Supply risk</span>';
+    ah = box('danger', `<strong>Low-level gas supply risk.</strong> Tank at ${pct}% and the low on ${risk.t} is <strong>${risk.lo.toFixed(1)}°C</strong>. At low levels in the cold the tank may not vaporise enough gas, and the boiler can lock out (e.g. F.28). Get a delivery as soon as possible.`) + ah;
+  }
   document.getElementById('status-badge').innerHTML = sh;
   document.getElementById('alert-box').innerHTML   = ah;
   renderMainChart();
