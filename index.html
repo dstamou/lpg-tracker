@@ -150,6 +150,15 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
         <div style="position:relative;width:100%;height:200px"><canvas id="corrChart"></canvas></div>
       </div>
       <div style="margin-top:16px">
+        <div class="sl">Weather-adjusted forecast</div>
+        <div id="wx-model" class="hint"></div>
+        <div style="position:relative;width:100%;height:200px"><canvas id="fcChart"></canvas></div>
+      </div>
+      <div style="margin-top:16px">
+        <div class="sl">House heat loss</div>
+        <div id="wx-heatloss"></div>
+      </div>
+      <div style="margin-top:16px">
         <div class="sl">Period breakdown</div>
         <div id="wx-periods"><div style="font-size:12px;color:var(--t2);padding:6px 0">Add 2+ readings and set location to see periods.</div></div>
       </div>
@@ -443,7 +452,7 @@ window.switchTab = function(name) {
   if (name==='dashboard') renderMainChart();
   if (name==='history')   renderHistory();
   if (name==='deliveries') renderDeliveries();
-  if (name==='weather')   { renderCorrChart(); renderWxPeriods(); }
+  if (name==='weather')   { renderCorrChart(); renderWxPeriods(); renderForecast(); }
 };
 
 // ── DATA MUTATIONS ───────────────────────────────────────────────────
@@ -656,7 +665,10 @@ async function fetchWeather(lat, lon, name) {
     // (plus current conditions) comes from the forecast API.
     const isoDay = offset => new Date(Date.now() + offset*86400000).toISOString().split('T')[0];
     const today = isoDay(0), recentStart = isoDay(-6), archiveEnd = isoDay(-7), fcEnd = isoDay(15);
-    const start = state.readings.length ? state.readings[0].date : today;
+    // Three years back as well, to build typical (normal) HDD per calendar day for forecasts.
+    const normalsStart = isoDay(-3*365 - 7);
+    const first = state.readings.length ? state.readings[0].date : today;
+    const start = first < normalsStart ? first : normalsStart;
     const getJson = async url => {
       const r = await fetch(url);
       const j = await r.json();
@@ -683,9 +695,21 @@ async function fetchWeather(lat, lon, name) {
       const idx = all.time.map((t, i) => i).filter(i => keep(all.time[i]));
       return { time: idx.map(i => all.time[i]), temperature_2m_max: idx.map(i => all.max[i]), temperature_2m_min: idx.map(i => all.min[i]) };
     };
+    const hdd = (hi, lo) => hi == null || lo == null ? null : Math.max(0, 18 - (hi + lo) / 2);
+    const hddByDate = {}, byDay = {};
+    all.time.forEach((t, i) => {
+      const h = hdd(all.max[i], all.min[i]);
+      if (h == null) return;
+      hddByDate[t] = h;
+      if (t <= archiveEnd) (byDay[t.slice(5)] ||= []).push(h);
+    });
+    const normals = {};
+    Object.entries(byDay).forEach(([md, v]) => normals[md] = v.reduce((a, b) => a + b, 0) / v.length);
+    if (!normals['02-29'] && normals['02-28'] != null) normals['02-29'] = normals['02-28'];
     const d = {
       current: fc.current,
       today: localToday,
+      hddByDate, normals,
       daily:    pick(t => t <= localToday),  // observed, up to and including today
       forecast: pick(t => t >  localToday)   // next ~15 days
     };
@@ -693,8 +717,10 @@ async function fetchWeather(lat, lon, name) {
     renderCurrentWeather(d);
     renderCorrChart();
     renderWxPeriods();
+    renderForecast();
     render();
   } catch(e) {
+    console.error(e);
     document.getElementById('wx-now').innerHTML = '<div style="font-size:12px;color:#791F1F;padding:6px 0">Could not load weather. Check your connection or location.</div>';
   }
 }
@@ -825,6 +851,8 @@ function getBaseline() {
     const days = warm.reduce((t, p) => t + p.days, 0);
     if (days >= 14) return { L: Math.max(0, warm.reduce((t, p) => t + p.usedL, 0) / days), how: `measured over ${Math.round(days)} warm days` };
   }
+  const fit = wxCache ? fitHeat() : null;
+  if (fit && fit.r2 >= 0.5) return { L: fit.base, how: 'estimated from use vs heating degree days' };
   return { L: DEFAULT_BASELINE, how: 'assumed until there are warm-weather readings' };
 }
 
@@ -862,6 +890,106 @@ function getStats() {
            annual:  overall ? Math.max(0, overall.L) * getPrice() * 365.25 : null };
 }
 
+// ── WEATHER-ADJUSTED MODEL ───────────────────────────────────────────
+// Daily use = baseline + k × HDD, where k is litres per heating degree day.
+
+const BOILER_EFF = 0.9; // assumed seasonal boiler efficiency for the heat-loss figure
+
+// Reliable periods paired with their average HDD.
+function weatherPoints(periods = getPeriods()) {
+  return periods.filter(p => !p.lowConfidence).map(p => ({ p, wx: wxForPeriod(p.start, p.end) }))
+    .filter(x => x.wx).map(x => ({ x: x.wx.avgHDD, y: x.p.dailyL, w: x.p.days, p: x.p }));
+}
+
+// Two-parameter weighted fit (intercept = baseline). Needs a spread of temperatures.
+function fitHeat(pts = weatherPoints()) {
+  if (pts.length < 3) return null;
+  const W = pts.reduce((t, q) => t + q.w, 0);
+  const mx = pts.reduce((t, q) => t + q.w*q.x, 0) / W, my = pts.reduce((t, q) => t + q.w*q.y, 0) / W;
+  const sxx = pts.reduce((t, q) => t + q.w*(q.x-mx)**2, 0), sxy = pts.reduce((t, q) => t + q.w*(q.x-mx)*(q.y-my), 0);
+  const syy = pts.reduce((t, q) => t + q.w*(q.y-my)**2, 0);
+  if (sxx / W < 4) return null;                      // HDD spread under ~2 — can't separate baseline
+  const k = sxy / sxx, base = my - k * mx;
+  if (k <= 0 || base < 0) return null;
+  return { k, base, r2: syy ? sxy*sxy/(sxx*syy) : 0 };
+}
+
+// Litres per HDD with the baseline held fixed (more robust with few periods).
+function fitK(pts, base) {
+  const sx = pts.reduce((t, q) => t + q.w*q.x*q.x, 0);
+  if (!sx) return null;
+  const k = pts.reduce((t, q) => t + q.w*q.x*(q.y - base), 0) / sx;
+  return k > 0 ? k : null;
+}
+
+function getHeatModel() {
+  if (!wxCache) return null;
+  const pts = weatherPoints();
+  const heatPts = pts.filter(q => q.x >= 1);
+  if (!heatPts.length) return null;
+  const base = getBaseline().L;
+  const k = fitK(pts, base);
+  if (!k) return null;
+  const fit = fitHeat(pts);
+  return { base, k, n: pts.length, r2: fit?.r2 ?? null };
+}
+
+// HDD for any date: observed, forecast, or the 3-year normal for that calendar day.
+function hddOn(dateStr) {
+  const h = wxCache?.hddByDate[dateStr];
+  if (h != null) return { h, src: dateStr <= wxCache.today ? 'observed' : 'forecast' };
+  const n = wxCache?.normals[dateStr.slice(5)];
+  return n != null ? { h: n, src: 'normal' } : null;
+}
+const addDays = (dateStr, n) => { const d = new Date(dateStr + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+// Step the tank forward day by day from a known level. Each day's use comes from that day's HDD.
+function simulateTank(fromDate, fromL, model, maxDays = 400) {
+  const out = [{ date: fromDate, L: fromL }];
+  let L = fromL, date = fromDate;
+  for (let i = 0; i < maxDays && L > 0; i++) {
+    date = addDays(date, 1);
+    const h = hddOn(date);
+    L -= model.base + model.k * (h ? h.h : 0);
+    out.push({ date, L, src: h?.src });
+  }
+  return out;
+}
+
+// Weather-adjusted forecast from the latest reading.
+function getForecast() {
+  const model = getHeatModel();
+  const latest = state.readings[state.readings.length-1];
+  if (!model || !latest) return null;
+  const st = state.settings, cap = st.capacity;
+  const series = simulateTank(latest.date, latest.level / 100 * cap, model);
+  const firstAt = L => series.find(d => d.L <= L)?.date || null;
+  const today = wxCache.today;
+  const nowPt = series.find(d => d.date === today) || (latest.date >= today ? series[0] : null);
+  const refillBy = firstAt(st.safetyPct / 100 * cap);
+  return { model, series, refillBy, orderBy: refillBy ? addDays(refillBy, -Math.ceil(st.leadDays)) : null,
+           emptyDate: firstAt(0), todayL: nowPt ? Math.max(0, nowPt.L) : null,
+           todayPct: nowPt ? Math.max(0, nowPt.L / cap * 100) : null, staleDays: dayDiff(latest.date, today) };
+}
+
+// Building heat-loss coefficient (W/°C) from litres per HDD.
+function heatLossW(k) { return k * getDensity() * KWH_PER_KG * BOILER_EFF * 1000 / 24; }
+
+// k per heating season (July–June), to track insulation improvements over time.
+function heatLossBySeason() {
+  const base = getBaseline().L;
+  const groups = {};
+  weatherPoints().forEach(q => {
+    const d = new Date(q.p.start), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1;
+    (groups[y] ||= []).push(q);
+  });
+  return Object.entries(groups).map(([y, pts]) => {
+    const hddDays = pts.reduce((t, q) => t + q.x * q.w, 0);
+    const k = hddDays >= 50 ? fitK(pts, base) : null;
+    return { season: `${y}/${String(+y + 1).slice(2)}`, k, w: k ? heatLossW(k) : null, n: pts.length, hddDays };
+  }).filter(x => x.k).sort((a, b) => a.season.localeCompare(b.season));
+}
+
 // ── REFILL ALERTS ────────────────────────────────────────────────────
 
 function seasonOf(date) {
@@ -879,6 +1007,15 @@ function getOrderPoint(s) {
   const seasonal = { pct: st[season+'Pct'], how: `${season} order level` };
   if (st.alertMode === 'fixed')    return { pct: st.alertPct, how: 'your fixed alert level' };
   if (st.alertMode === 'seasonal') return seasonal;
+  const model = getHeatModel();
+  if (model) {
+    // Gas expected over the lead time, starting today, from the weather forecast.
+    let leadL = 0;
+    for (let i = 1; i <= Math.ceil(st.leadDays); i++) { const h = hddOn(addDays(wxCache.today, i)); leadL += model.base + model.k * (h ? h.h : 0); }
+    const leadPct = leadL / st.capacity * 100;
+    return { pct: Math.min(95, st.safetyPct + leadPct), leadPct,
+             how: `${st.safetyPct}% safety floor + ${leadPct.toFixed(0)}% for ${st.leadDays} days' delivery at forecast weather` };
+  }
   const rate = s?.dailyL;
   if (!rate) return { ...seasonal, how: seasonal.how + ' (not enough readings for the automatic order point yet)' };
   const leadPct = rate * st.leadDays / st.capacity * 100;
@@ -911,11 +1048,20 @@ function render() {
     document.getElementById('use-split').innerHTML = '';
     renderMainChart(); return;
   }
+  const fcst = getForecast();
   document.getElementById('m-level').textContent   = s.latestPct+'%';
   document.getElementById('m-liters').textContent  = s.latestL+' L · '+Math.round(s.latestL*getDensity())+' kg';
   document.getElementById('m-days').textContent    = s.daysLeft != null ? '~'+s.daysLeft+' days' : '—';
-  if (s.daysRange) document.getElementById('m-days').title = 'Range given gauge accuracy: '+s.daysRange[0]+'–'+(s.daysRange[1] ?? '?')+' days';
   document.getElementById('m-edate').textContent   = s.emptyDate ? 'Empty ~'+s.emptyDate.toLocaleDateString(undefined,{day:'numeric',month:'short'}) : 'Need 2+ readings';
+  let daysToEmpty = s.daysLeft;
+  if (fcst?.emptyDate) {
+    const fmt = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
+    const left = Math.round(dayDiff(wxCache.today, fcst.emptyDate));
+    daysToEmpty = Math.max(0, left);
+    document.getElementById('m-days').textContent  = '~'+Math.max(0, left)+' days';
+    document.getElementById('m-edate').textContent = (fcst.orderBy ? 'Order by '+fmt(fcst.orderBy)+' · ' : '')+'empty ~'+fmt(fcst.emptyDate);
+    document.getElementById('m-days').title = 'Weather-adjusted. Straight-line estimate: '+(s.daysLeft ?? '?')+' days from the last reading.';
+  } else if (s.daysRange) document.getElementById('m-days').title = 'Range given gauge accuracy: '+s.daysRange[0]+'–'+(s.daysRange[1] ?? '?')+' days';
   if (s.dailyL != null) {
     const u = perDay(s.dailyL), e = perDay(s.dailyErr);
     document.getElementById('m-daily').innerHTML  = s.dailyL.toFixed(1)+' <span style="font-size:14px;color:var(--t2)">± '+s.dailyErr.toFixed(1)+' L/day</span>';
@@ -931,17 +1077,19 @@ function render() {
   }
   document.getElementById('m-monthly').textContent = s.monthly  != null ? cur+Math.round(s.monthly) : '—';
   document.getElementById('m-annual').textContent  = s.annual   != null ? 'Est. '+cur+Math.round(s.annual)+'/yr' : '—';
-  const pct = s.latestPct;
+  const est = fcst && fcst.todayPct != null && fcst.staleDays >= 2;
+  const pct = est ? Math.round(fcst.todayPct) : s.latestPct;
+  const pctTxt = est ? `an estimated ${pct}% today (last reading ${s.latestPct}% on ${latest.date})` : `${pct}%`;
   const op  = getOrderPoint(s), ap = Math.round(op.pct);
   const box = (cls, html) => `<div class="alert a-${cls}" style="margin-bottom:8px"><div class="dot d-${cls}"></div><div>${html}</div></div>`;
   let sh, ah = '';
-  if (pct <= ap)      { sh='<span class="badge b-danger">Order a refill</span>'; ah=box('danger', `Tank at <strong>${pct}%</strong>, at or below the order point of <strong>${ap}%</strong> (${op.how}). Order a refill now${s.daysLeft?' (~'+s.daysLeft+' days until empty)':''}.`); }
-  else if (pct<=ap+10){ sh='<span class="badge b-warn">Getting low</span>';    ah=box('warn', `Tank at <strong>${pct}%</strong>. Order point is <strong>${ap}%</strong> (${op.how}), so plan a refill soon.`); }
+  if (pct <= ap)      { sh='<span class="badge b-danger">Order a refill</span>'; ah=box('danger', `Tank at <strong>${pctTxt}</strong>, at or below the order point of <strong>${ap}%</strong> (${op.how}). Order a refill now${daysToEmpty!=null?' (~'+daysToEmpty+' days until empty)':''}.`); }
+  else if (pct<=ap+10){ sh='<span class="badge b-warn">Getting low</span>';    ah=box('warn', `Tank at <strong>${pctTxt}</strong>. Order point is <strong>${ap}%</strong> (${op.how}), so plan a refill soon.`); }
   else                { sh='<span class="badge b-ok">Level OK</span>'; }
   const risk = getSupplyRisk(pct);
   if (risk) {
     sh = '<span class="badge b-danger">Supply risk</span>';
-    ah = box('danger', `<strong>Low-level gas supply risk.</strong> Tank at ${pct}% and the low on ${risk.t} is <strong>${risk.lo.toFixed(1)}°C</strong>. At low levels in the cold the tank may not vaporise enough gas, and the boiler can lock out (e.g. F.28). Get a delivery as soon as possible.`) + ah;
+    ah = box('danger', `<strong>Low-level gas supply risk.</strong> Tank at ${pctTxt} and the low on ${risk.t} is <strong>${risk.lo.toFixed(1)}°C</strong>. At low levels in the cold the tank may not vaporise enough gas, and the boiler can lock out (e.g. F.28). Get a delivery as soon as possible.`) + ah;
   }
   document.getElementById('status-badge').innerHTML = sh;
   document.getElementById('alert-box').innerHTML   = ah;
@@ -1158,6 +1306,39 @@ window.checkQuote = function() {
   el.innerHTML = cmp(last.p, `last delivery on ${last.d.date}`) + cmp(avg, `average of ${past.length}`) + cmp(min.p, `cheapest, ${min.d.date}`)
     + `<div style="color:var(--t2)">A typical ${Math.round(state.settings.capacity*0.6)} L fill (25% → 85%): ${cur}${(q*state.settings.capacity*0.6).toFixed(0)} (${(q > last.p ? '+' : '')}${cur}${((q-last.p)*state.settings.capacity*0.6).toFixed(0)} vs last price)</div>`;
 };
+
+function renderForecast() {
+  const el = document.getElementById('wx-model'), hl = document.getElementById('wx-heatloss');
+  const canvas = document.getElementById('fcChart');
+  if (!el || !canvas) return;
+  if (charts.fc) { charts.fc.destroy(); charts.fc = null; }
+  const f = getForecast();
+  const msg = !wxCache ? 'Set your location in Settings first.' : 'Needs a few reliable periods of readings in heating weather.';
+  if (!f) { el.textContent = msg; hl.innerHTML = `<div class="hint">${msg}</div>`; return; }
+  const { model } = f, st = state.settings, cap = st.capacity;
+  const fmt = d => d ? new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'beyond a year';
+  el.innerHTML = `Use ≈ <strong>${model.base.toFixed(1)} L/day</strong> + <strong>${model.k.toFixed(2)} L per heating degree day</strong>`
+    + ` (from ${model.n} periods${model.r2 != null ? ', r²='+model.r2.toFixed(2) : ''}). Uses the 15-day forecast, then typical weather for each date.<br>`
+    + (f.todayPct != null && f.staleDays >= 1 ? `Estimated level today: <strong>${f.todayPct.toFixed(0)}%</strong> (${Math.round(f.todayL)} L). ` : '')
+    + `Order by <strong>${fmt(f.orderBy)}</strong> · reaches ${st.safetyPct}% by <strong>${fmt(f.refillBy)}</strong> · empty <strong>${fmt(f.emptyDate)}</strong>.`;
+
+  const { textCol, gridCol } = chartColors();
+  const pts = f.series.filter((d, i) => i % 2 === 0 || i === f.series.length-1).slice(0, 120);
+  charts.fc = new Chart(canvas, { type:'line', data:{ labels: pts.map(d => d.date), datasets:[
+      { label:'Level', data: pts.map(d => +(Math.max(0, d.L) / cap * 100).toFixed(1)), borderColor:'#185FA5', borderWidth:2, pointRadius:0, tension:0.2,
+        segment:{ borderDash: c => pts[c.p1DataIndex]?.src === 'normal' ? [5,4] : undefined } },
+      { label:'Safety floor', data: pts.map(() => st.safetyPct), borderColor:'rgba(226,75,74,0.7)', borderWidth:1, borderDash:[3,3], pointRadius:0 } ] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ mode:'index', intersect:false, callbacks:{ label: c => ` ${c.dataset.label}: ${c.parsed.y}%` } } },
+      scales:{ y:{ min:0, max:100, ticks:{color:textCol,font:{size:10},callback:v=>v+'%'}, grid:{color:gridCol} },
+               x:{ ticks:{color:textCol,font:{size:10},maxTicksLimit:8}, grid:{color:gridCol} } } } });
+
+  const seasons = heatLossBySeason();
+  const row = (label, w, sub) => `<div class="row"><div><div style="font-size:13px">${label}</div><div style="font-size:11px;color:var(--t2);font-family:'Courier New',monospace">${sub}</div></div><div style="font-size:15px">${Math.round(w)} W/°C</div></div>`;
+  hl.innerHTML = row('All readings', heatLossW(model.k), `${model.k.toFixed(2)} L/HDD`)
+    + seasons.map(x => row(`Heating season ${x.season}`, x.w, `${x.k.toFixed(2)} L/HDD · ${x.n} periods`)).join('')
+    + `<div class="hint" style="margin-top:8px">Heat the house loses per °C of temperature difference, assuming a ${Math.round(BOILER_EFF*100)}% efficient boiler and ${KWH_PER_KG} kWh/kg. Lower is better: draught-proofing or insulation should show up as a drop from one season to the next.</div>`;
+}
 
 function renderHistory() {
   const el = document.getElementById('history-list');
