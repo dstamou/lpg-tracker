@@ -1315,9 +1315,9 @@ function renderMainChart() {
     return;
   }
 
-  // Short label: end date of period e.g. "3 Feb"
   const fmtDate = d => { const dt = new Date(d+'T00:00:00'); return dt.getDate()+' '+dt.toLocaleString('default',{month:'short'}); };
-  const labels = periods.map(p => fmtDate(p.end));
+  // Each bar covers a whole period between readings, so label it with both ends.
+  const labels = periods.map(p => [fmtDate(p.start)+' –', fmtDate(p.end)]);
   const base = getBaseline().L;
   const clampL = p => Math.max(0, p.dailyL);
   const baseData = periods.map(p => +Math.min(base, clampL(p)).toFixed(1));
@@ -1345,7 +1345,7 @@ function renderMainChart() {
     const tempData = periods.map(p => { const wx = wxForPeriod(p.start, p.end); return wx ? +wx.avgTemp.toFixed(1) : null; });
     datasets.push({ label:'Avg temp (°C)', type:'line', data:tempData,
       borderColor:'#E24B4A', backgroundColor:'transparent', borderWidth:2,
-      pointRadius:4, pointBackgroundColor:'#E24B4A', tension:0.3, spanGaps:false,
+      pointRadius:4, pointBackgroundColor:'#E24B4A', tension:0, spanGaps:false,
       yAxisID:'y2', order:1 });
     scales.y2 = { position:'right', title:{display:true,text:'°C',color:'#C04828',font:{size:10}},
                   ticks:{color:'#C04828',font:{size:10},callback:v=>v+'°C'}, grid:{display:false} };
