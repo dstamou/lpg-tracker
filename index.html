@@ -126,12 +126,15 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px">
         <div class="metric"><div class="ml">Current level</div><div class="mv" id="m-level">—</div><div class="ms" id="m-liters">—</div></div>
         <div class="metric"><div class="ml">Days remaining</div><div class="mv" id="m-days">—</div><div class="ms" id="m-edate">—</div></div>
-        <div class="metric"><div class="ml">Daily usage</div><div class="mv" id="m-daily">—</div><div class="ms" id="m-dcost">—</div></div>
+        <div class="metric"><div class="ml">Daily usage</div><div class="mv" id="m-daily">—</div><div class="ms" id="m-dcost">—</div><div class="ms" id="m-dunits">—</div></div>
         <div class="metric"><div class="ml">Monthly cost</div><div class="mv" id="m-monthly">—</div><div class="ms" id="m-annual">—</div></div>
       </div>
+      <div id="use-split" class="hint" style="margin-top:-6px"></div>
       <div class="sl">Daily consumption vs temperature</div>
       <div class="legend" id="main-legend">
-        <span><span class="lsq" style="background:#378ADD"></span>Daily usage (L/day)</span>
+        <span><span class="lsq" style="background:#B4B2A9"></span>Baseline</span>
+        <span><span class="lsq" style="background:#378ADD"></span>Heating (L/day)</span>
+        <span><span class="lsq" style="background:rgba(55,138,221,0.25);border:1px dashed #378ADD"></span>Low confidence</span>
         <span id="legend-temp" style="display:none"><span class="lsq" style="background:#E24B4A"></span>Avg temp (°C)</span>
       </div>
       <div style="position:relative;width:100%;height:220px"><canvas id="mainChart"></canvas></div>
@@ -237,6 +240,12 @@ body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:v
         <div class="field" data-mode="fixed"><label>Refill alert (%)</label><input type="number" id="s-alert" placeholder="25"></div>
       </div>
       <div class="hint" id="alert-hint"></div>
+      <div class="sl">Consumption</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px">
+        <div class="field"><label>Gauge accuracy (± % points)</label><input type="number" id="s-gauge" step="0.5" placeholder="5"></div>
+        <div class="field"><label>Baseline use, L/day (blank = auto)</label><input type="number" id="s-baseline" step="0.1" placeholder="auto"></div>
+      </div>
+      <div class="hint">Baseline is gas used for hot water and cooking; anything above it counts as heating. Left blank, it is measured from warm-weather periods, assuming 3 L/day until there are some.</div>
       <div class="sl">Location for weather</div>
       <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px">
         <div class="field"><label>City / location name</label><input type="text" id="s-city" placeholder="e.g. Piraeus, Greece"></div>
@@ -264,11 +273,11 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON);
 
 const DEFAULT_SETTINGS = () => ({
   capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null,
-  alertMode:'auto', leadDays:7, safetyPct:25, winterPct:35, shoulderPct:30, summerPct:20
+  alertMode:'auto', leadDays:7, safetyPct:25, winterPct:35, shoulderPct:30, summerPct:20,
+  gaugeErr:5, baselineLpd:null
 });
 const DEFAULT_SG = 0.51;   // propane, kg/L, used until a delivery gives the real gravity
 const MAX_FILL   = 85;    // % — tanks should not be filled above this
-const GAUGE_ERR  = 5;     // ± percentage points a float gauge is typically accurate to
 const RISK_TEMP = 5; // °C: below this, a low tank may not vaporise enough gas for the boiler
 
 let state = { settings: DEFAULT_SETTINGS(), readings: [], deliveries: [] };
@@ -335,7 +344,8 @@ async function loadFromSupabase(uid) {
       city: sData.city || '', lat: sData.lat, lon: sData.lon,
       alertMode: sData.alert_mode || 'auto', leadDays: +(sData.lead_days ?? 7),
       safetyPct: +(sData.safety_pct ?? 25), winterPct: +(sData.winter_pct ?? 35),
-      shoulderPct: +(sData.shoulder_pct ?? 30), summerPct: +(sData.summer_pct ?? 20)
+      shoulderPct: +(sData.shoulder_pct ?? 30), summerPct: +(sData.summer_pct ?? 20),
+      gaugeErr: +(sData.gauge_err ?? 5), baselineLpd: sData.baseline_lpd != null ? +sData.baseline_lpd : null
     };
   }
 
@@ -376,6 +386,8 @@ function hydrateSettingsForm() {
   document.getElementById('s-winter').value   = state.settings.winterPct;
   document.getElementById('s-shoulder').value = state.settings.shoulderPct;
   document.getElementById('s-summer').value   = state.settings.summerPct;
+  document.getElementById('s-gauge').value    = state.settings.gaugeErr;
+  document.getElementById('s-baseline').value = state.settings.baselineLpd ?? '';
   toggleAlertFields();
 }
 
@@ -563,6 +575,8 @@ window.saveSettings = async function() {
   state.settings.winterPct   = num('s-winter', 35);
   state.settings.shoulderPct = num('s-shoulder', 30);
   state.settings.summerPct   = num('s-summer', 20);
+  state.settings.gaugeErr    = num('s-gauge', 5);
+  state.settings.baselineLpd = num('s-baseline', null);
   state.settings.currency = document.getElementById('s-cur').value || '€';
   const city = document.getElementById('s-city').value.trim();
   if (city && city !== state.settings.city) { state.settings.city = city; geocodeCity(city); }
@@ -578,6 +592,8 @@ window.saveSettings = async function() {
     winter_pct: state.settings.winterPct,
     shoulder_pct: state.settings.shoulderPct,
     summer_pct: state.settings.summerPct,
+    gauge_err:  state.settings.gaugeErr,
+    baseline_lpd: state.settings.baselineLpd,
     currency:   state.settings.currency,
     city:       state.settings.city,
     lat:        state.settings.lat,
@@ -700,17 +716,44 @@ function renderCurrentWeather(d) {
 
 // ── CALCULATIONS ─────────────────────────────────────────────────────
 
+const dayDiff = (a, b) => (new Date(b) - new Date(a)) / 86400000;
+// Litres of uncertainty in the difference between two gauge readings.
+const pairErrL = () => Math.SQRT2 * state.settings.gaugeErr / 100 * state.settings.capacity;
+
+// Runs of readings between refills. A rise of more than twice the gauge error is a refill;
+// smaller rises are gauge noise and stay in the run so the totals still add up.
+function getChains() {
+  const { readings, settings } = state;
+  const chains = []; let cur = [];
+  readings.forEach((r, i) => {
+    const prev = readings[i-1];
+    if (prev && r.level - prev.level > 2*settings.gaugeErr) { if (cur.length) chains.push(cur); cur = []; }
+    cur.push(r);
+  });
+  if (cur.length) chains.push(cur);
+  return chains;
+}
+
+// Consumption periods. Readings close together are merged until the period is long enough
+// that gauge error is small relative to the gas used, so near-identical readings can't
+// produce a spike. The leftover at the end of a run is kept but flagged low-confidence.
+const MAX_REL_ERR = 0.35, MAX_MERGE_DAYS = 21;
 function getPeriods() {
-  const { readings, settings: { capacity } } = state;
+  const cap = state.settings.capacity, errL = pairErrL();
   const out = [];
-  for (let i = 1; i < readings.length; i++) {
-    const prev = readings[i-1], curr = readings[i];
-    const days = (new Date(curr.date) - new Date(prev.date)) / 86400000;
-    if (days <= 0) continue;
-    const usedL = (prev.level - curr.level) / 100 * capacity;
-    if (usedL <= 0) continue;
-    out.push({ start:prev.date, end:curr.date, days, usedL, dailyL:usedL/days });
-  }
+  getChains().forEach(ch => {
+    let start = 0;
+    for (let j = 1; j < ch.length; j++) {
+      const days = dayDiff(ch[start].date, ch[j].date);
+      if (days <= 0) continue;
+      const usedL = (ch[start].level - ch[j].level) / 100 * cap;
+      const reliable = (usedL > 0 && errL / usedL <= MAX_REL_ERR) || days >= MAX_MERGE_DAYS;
+      if (reliable || j === ch.length - 1) {
+        out.push({ start:ch[start].date, end:ch[j].date, days, usedL, dailyL:usedL/days, errL:errL/days, lowConfidence:!reliable });
+        start = j;
+      }
+    }
+  });
   return out;
 }
 
@@ -762,25 +805,61 @@ function gaugeCheck(d) {
            impliedCapacity: shown > 0 ? d.litres / (shown / 100) : null };
 }
 
+const KWH_PER_KG = 12.8;     // net calorific value of LPG
+const DEFAULT_BASELINE = 3;  // L/day for hot water and cooking, until measured
+const RECENT_DAYS = 14;
+
+// Convert a litres-per-day figure into the other units.
+function perDay(L) {
+  const kg = L * getDensity();
+  return { L, kg, kWh: kg * KWH_PER_KG, cost: L * getPrice() };
+}
+
+// Non-heating use: set in Settings, else measured over warm periods (no heating
+// degree days), else an assumed default.
+function getBaseline() {
+  const st = state.settings;
+  if (st.baselineLpd != null) return { L: st.baselineLpd, how: 'set in Settings' };
+  if (wxCache) {
+    const warm = getPeriods().filter(p => { const wx = wxForPeriod(p.start, p.end); return wx && wx.avgHDD < 1; });
+    const days = warm.reduce((t, p) => t + p.days, 0);
+    if (days >= 14) return { L: Math.max(0, warm.reduce((t, p) => t + p.usedL, 0) / days), how: `measured over ${Math.round(days)} warm days` };
+  }
+  return { L: DEFAULT_BASELINE, how: 'assumed until there are warm-weather readings' };
+}
+
 function getStats() {
   const { readings, settings: { capacity } } = state;
   if (!readings.length) return null;
   const latest = readings[readings.length-1];
   const latestL = Math.round(latest.level / 100 * capacity);
-  const pairs = [];
-  for (let i = 1; i < readings.length; i++) {
-    const prev = readings[i-1], curr = readings[i];
-    const days = (new Date(curr.date) - new Date(prev.date)) / 86400000;
-    if (days > 0) { const used = (prev.level - curr.level) / 100 * capacity; if (used > 0) pairs.push({ used, days }); }
+  const errL = pairErrL();
+  const chains = getChains().filter(ch => dayDiff(ch[0].date, ch[ch.length-1].date) > 0);
+
+  // All-time average: each refill-to-refill run telescopes to first minus last reading.
+  let used = 0, days = 0;
+  chains.forEach(ch => { used += (ch[0].level - ch[ch.length-1].level) / 100 * capacity; days += dayDiff(ch[0].date, ch[ch.length-1].date); });
+  const overall = days > 0 ? { L: used / days, err: Math.sqrt(chains.length) * errL / days, days } : null;
+
+  // Current rate: the latest run, over at least RECENT_DAYS where possible.
+  let recent = null;
+  const ch = [...chains].reverse().find(c => dayDiff(c[0].date, c[c.length-1].date) >= 3);
+  if (ch) {
+    const end = ch[ch.length-1];
+    const from = [...ch].reverse().find(r => dayDiff(r.date, end.date) >= RECENT_DAYS) || ch[0];
+    const d = dayDiff(from.date, end.date);
+    recent = { L: (from.level - end.level) / 100 * capacity / d, err: errL / d, days: d, from: from.date, to: end.date };
   }
-  let dailyL = null, dailyCost = null;
-  if (pairs.length) {
-    dailyL    = pairs.reduce((s, p) => s+p.used, 0) / pairs.reduce((s, p) => s+p.days, 0);
-    dailyCost = dailyL * getPrice();
-  }
+  const rate = recent || overall;
+  const dailyL = rate ? Math.max(0, rate.L) : null;
+  const dailyCost = dailyL != null ? dailyL * getPrice() : null;
   const daysLeft  = dailyL ? Math.round(latestL / dailyL) : null;
+  const daysRange = dailyL ? [Math.round(latestL / (dailyL + rate.err)), rate.err < dailyL ? Math.round(latestL / (dailyL - rate.err)) : null] : null;
   const emptyDate = daysLeft ? new Date(new Date(latest.date).getTime() + daysLeft*86400000) : null;
-  return { latestPct:latest.level, latestL, dailyL, dailyCost, daysLeft, emptyDate, monthly:dailyCost?dailyCost*30.44:null, annual:dailyCost?dailyCost*365.25:null };
+  return { latestPct:latest.level, latestL, dailyL, dailyErr: rate?.err ?? null, recent, overall,
+           dailyCost, daysLeft, daysRange, emptyDate,
+           monthly: dailyCost != null ? dailyCost*30.44 : null,
+           annual:  overall ? Math.max(0, overall.L) * getPrice() * 365.25 : null };
 }
 
 // ── REFILL ALERTS ────────────────────────────────────────────────────
@@ -826,17 +905,30 @@ function render() {
   const cur = state.settings.currency;
   const latest = state.readings[state.readings.length-1];
   if (!s) {
-    ['m-level','m-liters','m-days','m-edate','m-daily','m-dcost','m-monthly','m-annual'].forEach(id => document.getElementById(id).textContent = '—');
+    ['m-level','m-liters','m-days','m-edate','m-daily','m-dcost','m-dunits','m-monthly','m-annual'].forEach(id => document.getElementById(id).textContent = '—');
     document.getElementById('status-badge').innerHTML = '<span class="badge b-info">No data</span>';
     document.getElementById('alert-box').innerHTML = '<div class="alert a-info"><div class="dot d-info"></div><div>Add your first reading in <strong>Log reading</strong>, then set your location in <strong>Settings</strong> for weather data.</div></div>';
+    document.getElementById('use-split').innerHTML = '';
     renderMainChart(); return;
   }
   document.getElementById('m-level').textContent   = s.latestPct+'%';
   document.getElementById('m-liters').textContent  = s.latestL+' L · '+Math.round(s.latestL*getDensity())+' kg';
   document.getElementById('m-days').textContent    = s.daysLeft != null ? '~'+s.daysLeft+' days' : '—';
+  if (s.daysRange) document.getElementById('m-days').title = 'Range given gauge accuracy: '+s.daysRange[0]+'–'+(s.daysRange[1] ?? '?')+' days';
   document.getElementById('m-edate').textContent   = s.emptyDate ? 'Empty ~'+s.emptyDate.toLocaleDateString(undefined,{day:'numeric',month:'short'}) : 'Need 2+ readings';
-  document.getElementById('m-daily').textContent   = s.dailyL   != null ? s.dailyL.toFixed(1)+' L/day' : '—';
-  document.getElementById('m-dcost').textContent   = s.dailyCost!= null ? cur+s.dailyCost.toFixed(2)+'/day' : '—';
+  if (s.dailyL != null) {
+    const u = perDay(s.dailyL), e = perDay(s.dailyErr);
+    document.getElementById('m-daily').innerHTML  = s.dailyL.toFixed(1)+' <span style="font-size:14px;color:var(--t2)">± '+s.dailyErr.toFixed(1)+' L/day</span>';
+    document.getElementById('m-dcost').textContent  = cur+u.cost.toFixed(2)+' ± '+e.cost.toFixed(2)+'/day';
+    document.getElementById('m-dunits').textContent = u.kg.toFixed(1)+' kg · '+Math.round(u.kWh)+' kWh/day';
+    const b = getBaseline(), heat = Math.max(0, s.dailyL - b.L);
+    const span = s.recent ? `Over the last ${Math.round(s.recent.days)} days of readings` : 'Average over all readings';
+    document.getElementById('use-split').innerHTML =
+      `${span}: <strong>${Math.min(b.L, s.dailyL).toFixed(1)} L/day baseline</strong> (hot water, cooking; ${b.how}) + <strong>${heat.toFixed(1)} L/day heating</strong> (${cur}${(heat*getPrice()).toFixed(2)}/day). ± ranges reflect the gauge's ±${state.settings.gaugeErr}-point accuracy.`;
+  } else {
+    ['m-daily','m-dcost','m-dunits'].forEach(id => document.getElementById(id).textContent = '—');
+    document.getElementById('use-split').innerHTML = '';
+  }
   document.getElementById('m-monthly').textContent = s.monthly  != null ? cur+Math.round(s.monthly) : '—';
   document.getElementById('m-annual').textContent  = s.annual   != null ? 'Est. '+cur+Math.round(s.annual)+'/yr' : '—';
   const pct = s.latestPct;
@@ -867,7 +959,7 @@ function renderCorrChart() {
   const periods  = getPeriods();
   if (!wxCache || !periods.length) { corr.textContent = !wxCache ? 'Set your location in Settings to enable weather correlation.' : 'Add 2+ readings to see correlation.'; return; }
   const pts = [];
-  periods.forEach(p => { const wx = wxForPeriod(p.start, p.end); if (wx) pts.push({ x:parseFloat(wx.avgTemp.toFixed(1)), y:parseFloat(p.dailyL.toFixed(1)), hdd:wx.avgHDD.toFixed(1), label:p.start+' → '+p.end }); });
+  periods.filter(p => !p.lowConfidence).forEach(p => { const wx = wxForPeriod(p.start, p.end); if (wx) pts.push({ x:parseFloat(wx.avgTemp.toFixed(1)), y:parseFloat(p.dailyL.toFixed(1)), hdd:wx.avgHDD.toFixed(1), label:p.start+' → '+p.end }); });
   if (!pts.length) { corr.textContent = 'Not enough overlapping weather data yet.'; return; }
   let trendPts = null;
   if (pts.length >= 2) {
@@ -905,12 +997,12 @@ function renderWxPeriods() {
   const cur = state.settings.currency, price = getPrice();
   el.innerHTML = periods.map(p => {
     const wx   = wxForPeriod(p.start, p.end);
-    const cost = (p.dailyL * p.days * price);
-    const tStr = wx ? `${wx.avgTemp.toFixed(1)}°C avg` : 'no weather data';
+    const cost = Math.max(0, p.usedL) * price;
+    const tStr = (p.lowConfidence ? 'low confidence · ' : '') + (wx ? `${wx.avgTemp.toFixed(1)}°C avg` : 'no weather data');
     const hddStr = wx ? ` · ${wx.avgHDD.toFixed(1)} HDD/day` : '';
     const lohi   = wx ? ` · ${wx.lastLo.toFixed(0)}–${wx.lastHi.toFixed(0)}°C range` : '';
     return `<div class="row"><div><div style="font-weight:500;font-size:13px">${p.start} → ${p.end}</div><div style="font-size:11px;color:var(--t2);margin-top:2px;font-family:'Courier New',monospace">${tStr}${hddStr}${lohi}</div></div>
-    <div style="text-align:right;flex-shrink:0;margin-left:12px"><div style="font-size:13px">${p.dailyL.toFixed(1)} L/day</div><div style="font-size:11px;color:var(--t2);font-family:'Courier New',monospace">${cur}${cost.toFixed(0)} total</div></div></div>`;
+    <div style="text-align:right;flex-shrink:0;margin-left:12px"><div style="font-size:13px">${p.dailyL.toFixed(1)} ± ${p.errL.toFixed(1)} L/day</div><div style="font-size:11px;color:var(--t2);font-family:'Courier New',monospace">${cur}${cost.toFixed(0)} total</div></div></div>`;
   }).join('');
 }
 
@@ -936,21 +1028,27 @@ function renderMainChart() {
   // Short label: end date of period e.g. "3 Feb"
   const fmtDate = d => { const dt = new Date(d+'T00:00:00'); return dt.getDate()+' '+dt.toLocaleString('default',{month:'short'}); };
   const labels = periods.map(p => fmtDate(p.end));
-  const usageData = periods.map(p => +p.dailyL.toFixed(1));
+  const base = getBaseline().L;
+  const clampL = p => Math.max(0, p.dailyL);
+  const baseData = periods.map(p => +Math.min(base, clampL(p)).toFixed(1));
+  const heatData = periods.map(p => +Math.max(0, clampL(p) - base).toFixed(1));
+  const alpha = (p, a) => p.lowConfidence ? a * 0.4 : a;
 
   const hasWeather = !!(wxCache && wxCache.daily);
   document.getElementById('legend-temp').style.display = hasWeather ? '' : 'none';
 
   const datasets = [
-    { label:'Daily usage (L/day)', data:usageData,
-      backgroundColor:'rgba(55,138,221,0.55)', borderColor:'#378ADD', borderWidth:1.5,
-      yAxisID:'y', order:2 }
+    { label:'Baseline', data:baseData, stack:'use',
+      backgroundColor: periods.map(p => `rgba(180,178,169,${alpha(p, 0.7)})`), borderWidth:0, yAxisID:'y', order:2 },
+    { label:'Heating', data:heatData, stack:'use',
+      backgroundColor: periods.map(p => `rgba(55,138,221,${alpha(p, 0.55)})`), borderColor:'#378ADD',
+      borderWidth: periods.map(p => p.lowConfidence ? 0 : 1.5), yAxisID:'y', order:2 }
   ];
 
   const scales = {
-    y:  { min:0, position:'left',  title:{display:true,text:'L/day',color:textCol,font:{size:10}},
+    y:  { min:0, stacked:true, position:'left',  title:{display:true,text:'L/day',color:textCol,font:{size:10}},
            ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
-    x:  { ticks:{color:textCol,font:{size:10},maxRotation:30}, grid:{color:gridCol} }
+    x:  { stacked:true, ticks:{color:textCol,font:{size:10},maxRotation:30}, grid:{color:gridCol} }
   };
 
   if (hasWeather) {
@@ -966,11 +1064,14 @@ function renderMainChart() {
   charts.main = new Chart(canvas, { type:'bar', data:{ labels, datasets },
     options:{ responsive:true, maintainAspectRatio:false,
       plugins:{ legend:{display:false},
-        tooltip:{ mode:'index', intersect:false, callbacks:{ label:ctx => {
-          if (ctx.dataset.label==='Daily usage (L/day)') return ` ${ctx.parsed.y} L/day`;
-          if (ctx.dataset.label==='Avg temp (°C)')       return ` ${ctx.parsed.y}°C`;
-          return null;
-        }}}},
+        tooltip:{ mode:'index', intersect:false, callbacks:{
+          title: items => { const p = periods[items[0].dataIndex]; return p.start+' → '+p.end+' ('+Math.round(p.days)+' d)'; },
+          label: ctx => {
+            const p = periods[ctx.dataIndex];
+            if (ctx.dataset.label==='Heating') return ` Total ${p.dailyL.toFixed(1)} ± ${p.errL.toFixed(1)} L/day${p.lowConfidence?' (low confidence)':''}`;
+            if (ctx.dataset.label==='Avg temp (°C)') return ` ${ctx.parsed.y}°C`;
+            return null;
+          }}}},
       scales } });
 }
 
@@ -995,7 +1096,7 @@ function renderDeliveries() {
         [d.net!=null ? 'net '+cur+d.net.toFixed(2) : null, d.vat!=null ? 'VAT '+cur+d.vat.toFixed(2) : null, d.total!=null ? 'total '+cur+d.total.toFixed(2) : null].filter(Boolean).join(' · ')
       ].filter(Boolean);
       if (g) {
-        const ok = Math.abs(g.diff) <= GAUGE_ERR;
+        const ok = Math.abs(g.diff) <= state.settings.gaugeErr;
         const verdict = ok ? 'consistent with the delivery'
           : `gauge ${g.diff > 0 ? 'over' : 'under'}-reads by ~${Math.abs(g.diff).toFixed(0)} pts`;
         lines.push(`<span style="color:${ok ? 'var(--green)' : 'var(--amber)'}">Gauge ${g.before}% → ${g.after}% (+${g.shown.toFixed(0)} pts, expected +${g.expected.toFixed(0)}): ${verdict}${g.impliedCapacity && !ok ? ` · implies ~${Math.round(g.impliedCapacity)} L tank` : ''}${g.inferred ? ' · from nearby readings' : ''}</span>`);
