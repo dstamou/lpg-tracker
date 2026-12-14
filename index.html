@@ -2,302 +2,525 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#EDF0F3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D141E" media="(prefers-color-scheme: dark)">
 <title>LPG Tank Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <style>
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* ── Tokens ─────────────────────────────────────────────────────────
+   Steel grey ground, white panels, navy ink, propane blue as the one
+   working colour. Amber / red / green only ever mean status. */
 :root{
-  --bg1:#ffffff;--bg2:#f5f5f3;--bg3:#eeede9;
-  --t1:#1a1a18;--t2:#73726c;--t3:#a09f99;
-  --bdr:rgba(0,0,0,0.12);--bdr2:rgba(0,0,0,0.2);
-  --r-md:8px;--r-lg:12px;
-  --blue:#185FA5;--blue-l:#E6F1FB;--blue-d:#0C447C;
-  --green:#3B6D11;--green-l:#EAF3DE;
-  --amber:#854F0B;--amber-l:#FAEEDA;
-  --red:#791F1F;--red-l:#FCEBEB;--red-m:#E24B4A;
+  --ground:#EDF0F3; --panel:#FFFFFF; --sunk:#F4F6F8;
+  --ink:#15202E; --muted:#5B6675; --faint:#8C96A3;
+  --line:#DCE1E7; --line-strong:#C3CBD5;
+  --blue:#1D5BD8; --blue-soft:#E3EBFC; --blue-ink:#123E99;
+  --amber:#E8A317; --amber-soft:#FCF1D9; --amber-ink:#7A4F00;
+  --red:#C8372D; --red-soft:#FBE5E3; --red-ink:#8F231B;
+  --green:#1E8A5A; --green-soft:#DFF2E8; --green-ink:#145E3D;
+  --r-panel:18px; --r-ctl:10px;
+  --display:'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif;
+  --text:'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nav-h:64px;
 }
-@media(prefers-color-scheme:dark){:root{
-  --bg1:#1e1e1c;--bg2:#2a2a27;--bg3:#242421;
-  --t1:#e8e6de;--t2:#9c9a92;--t3:#6b6a64;
-  --bdr:rgba(255,255,255,0.1);--bdr2:rgba(255,255,255,0.18);
-  --blue-l:#0c2a47;--green-l:#1a2e0a;--amber-l:#2e1f05;--red-l:#2e0f0f;
+@media (prefers-color-scheme:dark){:root{
+  --ground:#0D141E; --panel:#151F2C; --sunk:#1B2737;
+  --ink:#E7ECF2; --muted:#9AA6B5; --faint:#6E7A8A;
+  --line:#243245; --line-strong:#33445B;
+  --blue:#6E9BFF; --blue-soft:#1A2B4D; --blue-ink:#B9CDFF;
+  --amber:#F0B53A; --amber-soft:#3A2D10; --amber-ink:#F6D58E;
+  --red:#F0675C; --red-soft:#3D1A18; --red-ink:#F7B2AC;
+  --green:#4CC38A; --green-soft:#12301F; --green-ink:#A6E3C4;
 }}
-body{font-family:'Georgia','Times New Roman',serif;background:var(--bg3);color:var(--t1);min-height:100vh;padding:24px 16px}
-.wrap{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
-.card{background:var(--bg1);border:0.5px solid var(--bdr);border-radius:var(--r-lg);padding:1rem 1.25rem}
-.metric{background:var(--bg2);border-radius:var(--r-md);padding:.875rem 1rem;text-align:center}
-.ml{font-size:10px;color:var(--t2);margin-bottom:3px;text-transform:uppercase;letter-spacing:.06em;font-family:'Courier New',monospace}
-.mv{font-size:22px;font-weight:normal;color:var(--t1);line-height:1.2;letter-spacing:-.5px}
-.ms{font-size:11px;color:var(--t2);margin-top:3px;font-family:'Courier New',monospace}
-.sl{font-size:10px;color:var(--t2);text-transform:uppercase;letter-spacing:.07em;margin-bottom:12px;font-family:'Courier New',monospace}
-.row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:0.5px solid var(--bdr);font-size:13px}
-.row:last-child{border-bottom:none}
-.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-family:'Courier New',monospace}
-.b-ok{background:var(--green-l);color:var(--green)}
-.b-warn{background:var(--amber-l);color:var(--amber)}
-.b-danger{background:var(--red-l);color:var(--red)}
-.b-info{background:var(--blue-l);color:var(--blue-d)}
-.alert{border-radius:var(--r-md);padding:.75rem 1rem;font-size:13px;display:flex;align-items:flex-start;gap:8px}
-.a-warn{background:var(--amber-l);color:var(--amber);border:0.5px solid #FAC775}
-.a-danger{background:var(--red-l);color:var(--red);border:0.5px solid #F09595}
-.a-ok{background:var(--green-l);color:var(--green);border:0.5px solid #C0DD97}
-.a-info{background:var(--blue-l);color:var(--blue-d);border:0.5px solid #B5D4F4}
-.dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:4px}
-.d-warn{background:#BA7517}.d-danger{background:#E24B4A}.d-ok{background:#639922}.d-info{background:#185FA5}
-.field{display:flex;flex-direction:column;gap:4px}
-.field label{font-size:11px;color:var(--t2);font-family:'Courier New',monospace}
-.field input{background:var(--bg2);border:0.5px solid var(--bdr2);border-radius:var(--r-md);padding:8px 10px;font-size:13px;color:var(--t1);font-family:'Georgia',serif;width:100%;outline:none;transition:border-color .15s}
-.field select{background:var(--bg2);border:0.5px solid var(--bdr2);border-radius:var(--r-md);padding:8px 10px;font-size:13px;color:var(--t1);font-family:'Georgia',serif;width:100%;outline:none}
-.field input:focus,.field select:focus{border-color:var(--blue)}
-.hint{font-size:11px;color:var(--t2);line-height:1.5;margin-bottom:10px}
-.btn{background:var(--t1);color:var(--bg1);border:none;border-radius:var(--r-md);padding:10px 18px;font-size:13px;font-family:'Courier New',monospace;cursor:pointer;width:100%;margin-top:8px;transition:opacity .15s}
-.btn:hover{opacity:.8}
-.btn-sm{background:transparent;border:0.5px solid var(--bdr2);border-radius:var(--r-md);padding:7px 12px;font-size:12px;color:var(--t2);cursor:pointer;font-family:'Courier New',monospace;white-space:nowrap}
-.btn-sm:hover{background:var(--bg2)}
-.btn-del{background:transparent;border:0.5px solid #F09595;border-radius:var(--r-md);padding:4px 10px;font-size:11px;color:var(--red);cursor:pointer;font-family:'Courier New',monospace}
-.btn-del:hover{background:var(--red-l)}
-.tab-bar{display:flex;border-bottom:0.5px solid var(--bdr);margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
-.tab{flex-shrink:0;padding:8px 13px;font-size:12px;color:var(--t2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-0.5px;font-family:'Courier New',monospace;transition:color .15s}
-.tab:hover{color:var(--t1)}
-.tab.active{color:var(--t1);border-bottom-color:var(--t1)}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{overflow-x:hidden;font-family:var(--text);font-size:15px;line-height:1.5;background:var(--ground);color:var(--ink);min-height:100vh;
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ── App shell ─────────────────────────────────────────────────── */
+.app{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-height:100vh}
+.main,.panel,.lr-main{min-width:0}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;
+  padding:calc(10px + env(safe-area-inset-top)) 18px 10px;background:color-mix(in srgb,var(--ground) 88%,transparent);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.01em}
+.brand-mark{width:28px;height:28px;flex-shrink:0}
+.who{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+.icon-btn{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.icon-btn:hover{background:var(--sunk);color:var(--ink)}
+.icon-btn svg{width:20px;height:20px}
+
+.main{padding:4px 16px calc(var(--nav-h) + 28px + env(safe-area-inset-bottom));max-width:980px;width:100%;margin:0 auto}
+.page-title{font-family:var(--display);font-weight:700;font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:8px 2px 16px}
+
+/* Bottom navigation (mobile) */
+.bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);
+  height:calc(var(--nav-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);
+  background:var(--panel);border-top:1px solid var(--line)}
+.nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;
+  color:var(--faint);font-size:11px;font-weight:500;cursor:pointer;min-width:0}
+.nav-btn svg{width:22px;height:22px}
+.nav-btn.active{color:var(--blue)}
+.nav-add{align-self:center;justify-self:center;width:52px;height:52px;border-radius:50%;border:0;background:var(--blue);color:#fff;
+  display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px -6px color-mix(in srgb,var(--blue) 70%,transparent)}
+.nav-add svg{width:24px;height:24px}
+.nav-add.active{outline:3px solid var(--blue-soft)}
+
+/* "More" sheet */
+.sheet-scrim{position:fixed;inset:0;z-index:40;background:rgba(10,16,24,.35);opacity:0;pointer-events:none;transition:opacity .2s}
+.sheet{position:fixed;left:8px;right:8px;bottom:calc(var(--nav-h) + 8px + env(safe-area-inset-bottom));z-index:41;background:var(--panel);
+  border-radius:var(--r-panel);padding:8px;transform:translateY(12px);opacity:0;pointer-events:none;transition:transform .2s,opacity .2s;
+  box-shadow:0 20px 50px -20px rgba(10,16,24,.45)}
+.sheet-open .sheet-scrim{opacity:1;pointer-events:auto}
+.sheet-open .sheet{transform:none;opacity:1;pointer-events:auto}
+.sheet-item{display:flex;align-items:center;gap:14px;width:100%;padding:14px 12px;border:0;background:none;border-radius:12px;font-size:16px;cursor:pointer;text-align:left}
+.sheet-item:hover,.sheet-item.active{background:var(--sunk)}
+.sheet-item svg{width:20px;height:20px;color:var(--muted)}
+
+/* Sidebar (desktop) */
+.sidebar{display:none}
+@media (min-width:900px){
+  .app{grid-template-columns:232px minmax(0,1fr)}
+  .topbar,.bottomnav,.sheet,.sheet-scrim{display:none}
+  .sidebar{display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;padding:22px 14px;border-right:1px solid var(--line);background:var(--panel)}
+  .sidebar .brand{padding:0 10px 18px}
+  .side-btn{display:flex;align-items:center;gap:12px;padding:10px 12px;border:0;background:none;border-radius:var(--r-ctl);color:var(--muted);font-size:14.5px;font-weight:500;cursor:pointer;text-align:left}
+  .side-btn svg{width:19px;height:19px}
+  .side-btn:hover{background:var(--sunk);color:var(--ink)}
+  .side-btn.active{background:var(--blue-soft);color:var(--blue-ink)}
+  .side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .main{padding:28px 36px 48px}
+  .page-title{font-size:32px;margin-top:4px}
+}
+
+/* ── Pages & panels ───────────────────────────────────────────── */
 .tab-content{display:none}
-.tab-content.active{display:block}
-.wx-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
-.wx-big{background:var(--bg2);border-radius:var(--r-md);padding:1rem;text-align:center}
-.wx-big-val{font-size:28px;font-weight:normal;line-height:1.1;letter-spacing:-.5px}
-.wx-big-lbl{font-size:10px;color:var(--t2);margin-top:4px;font-family:'Courier New',monospace;text-transform:uppercase;letter-spacing:.04em}
-.wx-big-sub{font-size:12px;color:var(--t2);margin-top:3px;font-family:'Courier New',monospace}
-.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--t2);margin-bottom:8px}
-.legend span{display:flex;align-items:center;gap:5px}
-.lsq{width:10px;height:10px;border-radius:2px;flex-shrink:0}
-/* Auth overlay */
-#auth-screen{position:fixed;inset:0;background:var(--bg3);display:flex;align-items:center;justify-content:center;z-index:1000}
-.auth-card{background:var(--bg1);border:0.5px solid var(--bdr);border-radius:var(--r-lg);padding:2rem 1.5rem;width:min(360px,90vw)}
+.tab-content.active{display:block;animation:page-in .18s ease-out}
+@keyframes page-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.panel{background:var(--panel);border-radius:var(--r-panel);padding:18px;margin-bottom:14px;border:1px solid var(--line)}
+@media (prefers-color-scheme:dark){.panel{border-color:transparent}}
+.panel h2{font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:-.01em;line-height:1.25;margin-bottom:4px}
+.panel h2 + .hint, .panel h2 + .lede{margin-top:2px}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}
+.panel-head h2{margin:0}
+.lede{color:var(--muted);font-size:14px;margin-bottom:14px;max-width:62ch}
+.hint{font-size:13px;color:var(--muted);line-height:1.55;margin-bottom:12px;max-width:68ch}
+.hint strong{color:var(--ink);font-weight:600}
+.empty{color:var(--muted);font-size:14px;padding:10px 0}
+.chart{position:relative;width:100%;height:220px}
+.chart-tall{height:260px}
+.grid-2{display:grid;grid-template-columns:1fr;gap:14px}
+@media (min-width:900px){.grid-2{grid-template-columns:1fr 1fr}.grid-2 > .panel{margin-bottom:0}.grid-2{margin-bottom:14px}}
+
+/* ── Dashboard hero: the tank gauge ───────────────────────────── */
+.hero{display:grid;grid-template-columns:1fr;gap:6px;padding:18px 18px 20px}
+.gauge-wrap{position:relative;width:100%;max-width:340px;margin:0 auto}
+.gauge-wrap svg{display:block;width:100%;height:auto;overflow:visible}
+.gauge-read{position:relative;margin-top:-21%;text-align:center}
+.gauge-pct{font-family:var(--display);font-weight:700;font-size:clamp(46px,14vw,64px);line-height:1;letter-spacing:-.04em}
+.gauge-pct small{font-size:.45em;letter-spacing:0;margin-left:2px;color:var(--muted);font-weight:500}
+.gauge-sub{font-size:13px;color:var(--muted);margin-top:4px}
+.needle{transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+.hero-side{display:flex;flex-direction:column;gap:14px;justify-content:center}
+.status-line{display:flex;align-items:center;justify-content:center;gap:8px;min-height:26px}
+.key-dates{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);padding-top:14px;margin-top:4px}
+.key-dates > div{padding:0 4px}
+.key-dates > div + div{border-left:1px solid var(--line);padding-left:16px}
+.kd-label{font-size:12.5px;color:var(--muted)}
+.kd-value{font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:-.01em;line-height:1.2}
+.kd-sub{font-size:12.5px;color:var(--muted)}
+@media (min-width:640px){
+  .hero{grid-template-columns:minmax(260px,340px) 1fr;gap:28px;align-items:center;padding:22px 26px}
+  .status-line{justify-content:flex-start}
+  .key-dates{border-top:0;padding-top:0;margin-top:0}
+}
+
+/* Stat strip: two figures side by side, divided, not boxed */
+.stats{display:grid;grid-template-columns:1fr 1fr}
+.stat{padding:2px 4px}
+.stat + .stat{border-left:1px solid var(--line);padding-left:16px}
+.stat-label{font-size:12.5px;color:var(--muted)}
+.stat-value{font-family:var(--display);font-weight:700;font-size:26px;line-height:1.15;letter-spacing:-.02em}
+.stat-value .pm{font-family:var(--text);font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0}
+.stat-sub{font-size:12.5px;color:var(--muted)}
+.split{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.split .hint{margin:0}
+
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.legend span{display:flex;align-items:center;gap:6px}
+.lsq{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin-bottom:12px}
+.fig{padding:0 4px}
+.fig + .fig{border-left:1px solid var(--line);padding-left:12px}
+.fig-label{font-size:12px;color:var(--muted)}
+.fig-value{font-family:var(--display);font-weight:700;font-size:22px;line-height:1.2;letter-spacing:-.01em}
+.fig-sub{font-size:12px;color:var(--muted)}
+
+/* ── Lists ────────────────────────────────────────────────────── */
+.list-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.list-row:last-child{border-bottom:0}
+.lr-main{min-width:0}
+.lr-title{font-weight:600;font-size:14.5px}
+.lr-title .soft{font-weight:400;color:var(--muted);margin-left:6px}
+.lr-sub{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:2px;overflow-wrap:anywhere}
+.lr-end{text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.lr-value{font-weight:600;font-size:14.5px;white-space:nowrap}
+.ok-text{color:var(--green-ink)} .warn-text{color:var(--amber-ink)} .bad-text{color:var(--red-ink)}
+
+/* ── Status pills & alerts ────────────────────────────────────── */
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.b-ok{background:var(--green-soft);color:var(--green-ink)}
+.b-warn{background:var(--amber-soft);color:var(--amber-ink)}
+.b-danger{background:var(--red-soft);color:var(--red-ink)}
+.b-info{background:var(--blue-soft);color:var(--blue-ink)}
+.alert{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;font-size:14px;line-height:1.5;margin-bottom:10px}
+.alert .dot{width:4px;align-self:stretch;border-radius:4px;flex-shrink:0}
+.a-warn{background:var(--amber-soft);color:var(--amber-ink)} .a-warn .dot{background:var(--amber)}
+.a-danger{background:var(--red-soft);color:var(--red-ink)} .a-danger .dot{background:var(--red)}
+.a-ok{background:var(--green-soft);color:var(--green-ink)} .a-ok .dot{background:var(--green)}
+.a-info{background:var(--blue-soft);color:var(--blue-ink)} .a-info .dot{background:var(--blue)}
+#alert-box:empty{display:none}
+
+/* ── Forms ────────────────────────────────────────────────────── */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-grid .full{grid-column:1/-1}
+@media (max-width:380px){.form-grid{grid-template-columns:1fr}}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field label{font-size:13px;font-weight:500;color:var(--muted)}
+.field input,.field select{appearance:none;-webkit-appearance:none;width:100%;min-height:46px;padding:10px 12px;font:inherit;font-size:16px;color:var(--ink);
+  background:var(--sunk);border:1px solid var(--line);border-radius:var(--r-ctl);outline:none;transition:border-color .15s,background .15s}
+.field select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%238C96A3' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 14px center;padding-right:36px}
+.field input:focus,.field select:focus{border-color:var(--blue);background:var(--panel)}
+.field input::placeholder{color:var(--faint)}
+.check{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--muted);margin-top:14px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:var(--blue)}
+.btn{display:block;width:100%;min-height:48px;margin-top:16px;padding:12px 18px;border:0;border-radius:12px;background:var(--blue);color:#fff;
+  font-size:15.5px;font-weight:600;cursor:pointer;transition:filter .15s}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{filter:brightness(.95)}
+.btn-ghost{background:transparent;color:var(--ink);border:1px solid var(--line-strong)}
+.btn-sm{min-height:46px;padding:0 14px;border-radius:var(--r-ctl);border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn-sm:hover{background:var(--sunk)}
+.btn-del{white-space:nowrap;padding:5px 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--red-ink);font-size:12.5px;font-weight:500;cursor:pointer}
+.btn-del:hover{background:var(--red-soft)}
+.msg{font-size:13.5px;margin-top:10px;min-height:20px}
+@media (min-width:640px){.btn{width:auto;min-width:200px}}
+
+/* Weather now */
+.wx-pair{display:grid;grid-template-columns:1fr 1fr;margin:4px 0 12px}
+.wx-big{padding:0 4px}
+.wx-big + .wx-big{border-left:1px solid var(--line);padding-left:16px}
+.wx-big-val{font-family:var(--display);font-weight:700;font-size:36px;line-height:1.1;letter-spacing:-.02em}
+.wx-big-sub{font-size:13px;color:var(--muted)}
+.wx-big-lbl{font-size:12.5px;color:var(--muted)}
+
+/* Auth */
+#auth-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:var(--ground)}
+.auth-card{width:min(380px,100%);background:var(--panel);border-radius:22px;padding:28px 24px;border:1px solid var(--line)}
+.auth-card .brand{font-size:24px;margin-bottom:6px}
+.auth-card .lede{margin-bottom:22px}
+.auth-card .field{margin-bottom:12px}
+.auth-card .btn{width:100%;margin-top:8px}
 </style>
 </head>
 <body>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16a7.5 7.5 0 1 1 15 0"/><path d="m12 16 3.5-4.5"/><circle cx="12" cy="16" r="1.2" fill="currentColor"/><path d="M3 20h18"/></symbol>
+    <symbol id="i-weather" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0Z"/><path d="M12 9v7"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="11" height="9" rx="4.5"/><path d="M13.5 10h4l3 3.5V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.6-5.6 3.9-8.8.9 2 2 3 3.3 3.6.3-1.5 1-3.1 2.1-4.6 1.6 2.3 3.7 5.1 3.7 9.8 0 3.6-2.6 6.2-6.5 6.2Z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></symbol>
+    <symbol id="i-mark" viewBox="0 0 32 32"><rect x="3" y="9" width="26" height="16" rx="8" fill="var(--blue)"/><rect x="12" y="5" width="8" height="5" rx="2" fill="var(--blue)"/><path d="M7 19h18" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".55"/></symbol>
+  </defs>
+</svg>
+
 <!-- AUTH SCREEN -->
 <div id="auth-screen">
   <div class="auth-card">
-    <div style="font-size:22px;font-weight:normal;color:var(--t1)">LPG tracker</div>
-    <div style="font-size:12px;color:var(--t2);margin-top:3px;margin-bottom:24px;font-family:'Courier New',monospace">Sign in to your account</div>
-    <div class="field" style="margin-bottom:10px">
-      <label>Email</label>
-      <input type="email" id="a-email" placeholder="you@example.com" autocomplete="email">
-    </div>
-    <div class="field" style="margin-bottom:4px">
-      <label>Password</label>
-      <input type="password" id="a-pass" placeholder="••••••••" autocomplete="current-password">
-    </div>
+    <div class="brand"><svg class="brand-mark"><use href="#i-mark"/></svg>LPG tracker</div>
+    <p class="lede">Sign in to see your tank.</p>
+    <div class="field"><label for="a-email">Email</label><input type="email" id="a-email" autocomplete="email"></div>
+    <div class="field"><label for="a-pass">Password</label><input type="password" id="a-pass" autocomplete="current-password"></div>
     <button class="btn" id="btn-signin" onclick="authSignIn()">Sign in</button>
-    <button class="btn" id="btn-register" onclick="authRegister()" style="background:transparent;color:var(--t1);border:0.5px solid var(--bdr2);margin-top:8px">Create account</button>
-    <div id="auth-msg" style="font-size:12px;margin-top:10px;min-height:18px;font-family:'Courier New',monospace"></div>
+    <button class="btn btn-ghost" id="btn-register" onclick="authRegister()">Create account</button>
+    <div id="auth-msg" class="msg"></div>
   </div>
 </div>
 
 <!-- MAIN APP (hidden until signed in) -->
-<div class="wrap" style="display:none">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start">
-    <div>
-      <div style="font-size:22px;font-weight:normal;color:var(--t1)">LPG tracker</div>
-      <div style="font-size:12px;color:var(--t2);margin-top:3px;font-family:'Courier New',monospace" id="app-sub">Loading…</div>
-    </div>
-    <div style="display:flex;align-items:center;gap:8px">
-      <span id="status-badge"></span>
-      <button class="btn-sm" id="btn-signout" onclick="authSignOut()">Sign out</button>
-    </div>
-  </div>
+<div class="app" style="display:none">
 
-  <div class="card">
-    <div class="tab-bar">
-      <div class="tab active" onclick="switchTab('dashboard')">Dashboard</div>
-      <div class="tab" onclick="switchTab('weather')">Weather</div>
-      <div class="tab" onclick="switchTab('log')">Log reading</div>
-      <div class="tab" onclick="switchTab('deliveries')">Deliveries</div>
-      <div class="tab" onclick="switchTab('history')">History</div>
-      <div class="tab" onclick="switchTab('boiler')">Boiler log</div>
-      <div class="tab" onclick="switchTab('settings')">Settings</div>
-    </div>
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="brand"><svg class="brand-mark"><use href="#i-mark"/></svg>LPG tracker</div>
+    <button class="side-btn active" data-tab="dashboard" onclick="switchTab('dashboard')"><svg><use href="#i-home"/></svg>Tank</button>
+    <button class="side-btn" data-tab="log" onclick="switchTab('log')"><svg><use href="#i-plus"/></svg>Log a reading</button>
+    <button class="side-btn" data-tab="weather" onclick="switchTab('weather')"><svg><use href="#i-weather"/></svg>Weather</button>
+    <button class="side-btn" data-tab="deliveries" onclick="switchTab('deliveries')"><svg><use href="#i-truck"/></svg>Deliveries</button>
+    <button class="side-btn" data-tab="history" onclick="switchTab('history')"><svg><use href="#i-list"/></svg>Readings</button>
+    <button class="side-btn" data-tab="boiler" onclick="switchTab('boiler')"><svg><use href="#i-flame"/></svg>Boiler log</button>
+    <button class="side-btn" data-tab="settings" onclick="switchTab('settings')"><svg><use href="#i-gear"/></svg>Settings</button>
+    <div class="side-foot"><span class="who" id="app-sub-side"></span><button class="icon-btn" onclick="authSignOut()" title="Sign out" aria-label="Sign out"><svg><use href="#i-out"/></svg></button></div>
+  </aside>
+
+  <header class="topbar">
+    <div class="brand"><svg class="brand-mark"><use href="#i-mark"/></svg>LPG tracker</div>
+    <div style="display:flex;align-items:center;gap:4px"><span class="who" id="app-sub">Loading…</span>
+      <button class="icon-btn" id="btn-signout" onclick="authSignOut()" title="Sign out" aria-label="Sign out"><svg><use href="#i-out"/></svg></button></div>
+  </header>
+
+  <main class="main">
 
     <!-- DASHBOARD -->
-    <div class="tab-content active" id="tab-dashboard">
-      <div id="alert-box" style="margin-bottom:12px"></div>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px">
-        <div class="metric"><div class="ml">Current level</div><div class="mv" id="m-level">—</div><div class="ms" id="m-liters">—</div></div>
-        <div class="metric"><div class="ml">Days remaining</div><div class="mv" id="m-days">—</div><div class="ms" id="m-edate">—</div></div>
-        <div class="metric"><div class="ml">Daily usage</div><div class="mv" id="m-daily">—</div><div class="ms" id="m-dcost">—</div><div class="ms" id="m-dunits">—</div></div>
-        <div class="metric"><div class="ml">Monthly cost</div><div class="mv" id="m-monthly">—</div><div class="ms" id="m-annual">—</div></div>
+    <section class="tab-content active" id="tab-dashboard">
+      <div id="alert-box"></div>
+
+      <div class="panel hero">
+        <div class="gauge-wrap">
+          <svg id="gauge" viewBox="0 0 300 236" role="img" aria-labelledby="m-level"></svg>
+          <div class="gauge-read">
+            <div class="gauge-pct" id="m-level">—</div>
+            <div class="gauge-sub" id="m-liters">—</div>
+          </div>
+        </div>
+        <div class="hero-side">
+          <div class="status-line"><span id="status-badge"></span><span class="kd-sub" id="m-level-note"></span></div>
+          <div class="key-dates">
+            <div><div class="kd-label">Runs out in</div><div class="kd-value" id="m-days">—</div></div>
+            <div><div class="kd-label">Plan</div><div class="kd-sub" id="m-edate" style="font-size:14px;color:var(--ink);font-weight:500">—</div></div>
+          </div>
+        </div>
       </div>
-      <div id="use-split" class="hint" style="margin-top:-6px"></div>
-      <div class="sl">Daily consumption vs temperature</div>
-      <div class="legend" id="main-legend">
-        <span><span class="lsq" style="background:#B4B2A9"></span>Baseline</span>
-        <span><span class="lsq" style="background:#378ADD"></span>Heating (L/day)</span>
-        <span><span class="lsq" style="background:rgba(55,138,221,0.25);border:1px dashed #378ADD"></span>Low confidence</span>
-        <span id="legend-temp" style="display:none"><span class="lsq" style="background:#E24B4A"></span>Avg temp (°C)</span>
+
+      <div class="panel">
+        <div class="stats">
+          <div class="stat"><div class="stat-label">Daily use</div><div class="stat-value" id="m-daily">—</div><div class="stat-sub" id="m-dcost">—</div><div class="stat-sub" id="m-dunits">—</div></div>
+          <div class="stat"><div class="stat-label">This month at this rate</div><div class="stat-value" id="m-monthly">—</div><div class="stat-sub" id="m-annual">—</div></div>
+        </div>
+        <div class="split"><div id="use-split" class="hint"></div></div>
       </div>
-      <div style="position:relative;width:100%;height:220px"><canvas id="mainChart"></canvas></div>
-      <div style="margin-top:18px">
-        <div class="sl" id="outlook-title">Season outlook</div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Use and temperature</h2></div>
+        <div class="legend" id="main-legend">
+          <span><span class="lsq" style="background:#AEB6C1"></span>Baseline</span>
+          <span><span class="lsq" style="background:var(--blue)"></span>Heating</span>
+          <span><span class="lsq" style="background:color-mix(in srgb,var(--blue) 30%,transparent)"></span>Low confidence</span>
+          <span id="legend-temp" style="display:none"><span class="lsq" style="background:var(--amber)"></span>Average temperature</span>
+        </div>
+        <div class="chart chart-tall"><canvas id="mainChart"></canvas></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2 id="outlook-title">Season outlook</h2></div>
         <div id="outlook"></div>
       </div>
-    </div>
+    </section>
 
     <!-- WEATHER -->
-    <div class="tab-content" id="tab-weather">
-      <div class="sl">Current conditions · <span id="wx-loc" style="font-weight:normal;text-transform:none;letter-spacing:0">—</span></div>
-      <div id="wx-now"><div style="font-size:12px;color:var(--t2);padding:6px 0">Set your location in Settings to load weather.</div></div>
-      <div style="margin-top:16px">
-        <div class="sl">Consumption vs average temperature</div>
-        <div style="font-size:12px;color:var(--t2);margin-bottom:8px" id="corr-label">—</div>
-        <div style="position:relative;width:100%;height:200px"><canvas id="corrChart"></canvas></div>
+    <section class="tab-content" id="tab-weather">
+      <h1 class="page-title">Weather</h1>
+      <div class="panel">
+        <div class="panel-head"><h2>Now in <span id="wx-loc">—</span></h2></div>
+        <div id="wx-now"><div class="empty">Set your location in Settings to load weather.</div></div>
       </div>
-      <div style="margin-top:16px">
-        <div class="sl">Weather-adjusted forecast</div>
+      <div class="panel">
+        <h2>Forecast for your tank</h2>
         <div id="wx-model" class="hint"></div>
-        <div style="position:relative;width:100%;height:200px"><canvas id="fcChart"></canvas></div>
+        <div class="chart"><canvas id="fcChart"></canvas></div>
       </div>
-      <div style="margin-top:16px">
-        <div class="sl">House heat loss</div>
-        <div id="wx-heatloss"></div>
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Use against temperature</h2>
+          <div class="hint" id="corr-label">—</div>
+          <div class="chart"><canvas id="corrChart"></canvas></div>
+        </div>
+        <div class="panel">
+          <h2>House heat loss</h2>
+          <div id="wx-heatloss"></div>
+        </div>
       </div>
-      <div style="margin-top:16px">
-        <div class="sl">Period breakdown</div>
-        <div id="wx-periods"><div style="font-size:12px;color:var(--t2);padding:6px 0">Add 2+ readings and set location to see periods.</div></div>
+      <div class="panel">
+        <h2>Periods between readings</h2>
+        <div id="wx-periods"><div class="empty">Add 2 or more readings and set your location to see periods.</div></div>
       </div>
-    </div>
+    </section>
 
     <!-- LOG -->
-    <div class="tab-content" id="tab-log">
-      <div class="sl">Log a new reading</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div class="field"><label>Date</label><input type="date" id="f-date"></div>
-        <div class="field"><label>Tank level (%)</label><input type="number" id="f-level" min="0" max="100" placeholder="e.g. 45"></div>
-        <div class="field" style="grid-column:1/-1"><label>Price per litre (optional)</label><input type="number" id="f-price" step="0.001" placeholder="e.g. 0.627"></div>
-        <div class="field" style="grid-column:1/-1"><label>Note (optional)</label><input type="text" id="f-note" placeholder="e.g. Tank refilled"></div>
+    <section class="tab-content" id="tab-log">
+      <h1 class="page-title">Log a reading</h1>
+      <div class="panel">
+        <p class="lede">Read the percentage off the gauge on the tank.</p>
+        <div class="form-grid">
+          <div class="field"><label for="f-date">Date</label><input type="date" id="f-date"></div>
+          <div class="field"><label for="f-level">Tank level (%)</label><input type="number" inputmode="decimal" id="f-level" min="0" max="100" placeholder="e.g. 45"></div>
+          <div class="field full"><label for="f-price">Price per litre (optional)</label><input type="number" inputmode="decimal" id="f-price" step="0.001" placeholder="e.g. 0.975"></div>
+          <div class="field full"><label for="f-note">Note (optional)</label><input type="text" id="f-note"></div>
+        </div>
+        <button class="btn" onclick="logReading()">Save reading</button>
+        <div class="msg" id="log-msg"></div>
       </div>
-      <button class="btn" onclick="logReading()">Save reading</button>
-      <div style="font-size:12px;margin-top:7px" id="log-msg"></div>
-    </div>
+    </section>
 
     <!-- DELIVERIES -->
-    <div class="tab-content" id="tab-deliveries">
-      <div class="sl">Log a delivery</div>
-      <div class="hint">Copy the figures from the invoice. Anything left blank is worked out where possible.</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div class="field"><label>Date</label><input type="date" id="d-date"></div>
-        <div class="field"><label>Supplier</label><input type="text" id="d-supplier" placeholder="e.g. Petrogaz"></div>
-        <div class="field"><label>Litres delivered</label><input type="number" id="d-litres" step="0.01" oninput="previewDelivery()"></div>
-        <div class="field"><label>Litres at 15 °C</label><input type="number" id="d-l15" step="0.01" oninput="previewDelivery()"></div>
-        <div class="field"><label>Kilograms</label><input type="number" id="d-kg" step="0.01" oninput="previewDelivery()"></div>
-        <div class="field"><label>Specific gravity</label><input type="number" id="d-sg" step="0.0001" placeholder="e.g. 0.5100" oninput="previewDelivery()"></div>
-        <div class="field"><label>Net amount (excl. VAT)</label><input type="number" id="d-net" step="0.01" oninput="previewDelivery()"></div>
-        <div class="field"><label>VAT amount</label><input type="number" id="d-vat" step="0.01" oninput="previewDelivery()"></div>
-        <div class="field"><label>Total (incl. VAT)</label><input type="number" id="d-total" step="0.01" oninput="previewDelivery()"></div>
-        <div class="field"></div>
-        <div class="field"><label>Gauge before (%)</label><input type="number" id="d-before" min="0" max="100" oninput="previewDelivery()"></div>
-        <div class="field"><label>Gauge after (%)</label><input type="number" id="d-after" min="0" max="100" oninput="previewDelivery()"></div>
-        <div class="field" style="grid-column:1/-1"><label>Note (optional)</label><input type="text" id="d-note"></div>
-      </div>
-      <label style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--t2);margin-top:10px;font-family:'Courier New',monospace">
-        <input type="checkbox" id="d-asreadings" checked> Also save the gauge levels as readings</label>
-      <div id="d-preview" style="margin-top:10px"></div>
-      <button class="btn" onclick="logDelivery()">Save delivery</button>
-      <div style="font-size:12px;margin-top:7px" id="d-msg"></div>
-
-      <div style="margin-top:20px">
-        <div class="sl">Price history (incl. VAT)</div>
-        <div style="position:relative;width:100%;height:200px"><canvas id="priceChart"></canvas></div>
-      </div>
-      <div style="margin-top:16px">
-        <div class="sl">Check a quote</div>
-        <div style="display:grid;grid-template-columns:1fr;gap:8px">
-          <div class="field"><label>Quoted price per litre, incl. VAT</label><input type="number" id="q-price" step="0.001" oninput="checkQuote()"></div>
+    <section class="tab-content" id="tab-deliveries">
+      <h1 class="page-title">Deliveries</h1>
+      <div class="panel">
+        <h2>Log a delivery</h2>
+        <p class="lede">Copy the figures from the invoice. Anything left blank is worked out where possible.</p>
+        <div class="form-grid">
+          <div class="field"><label for="d-date">Date</label><input type="date" id="d-date"></div>
+          <div class="field"><label for="d-supplier">Supplier</label><input type="text" id="d-supplier"></div>
+          <div class="field"><label for="d-litres">Litres delivered</label><input type="number" inputmode="decimal" id="d-litres" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-l15">Litres at 15 °C</label><input type="number" inputmode="decimal" id="d-l15" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-kg">Kilograms</label><input type="number" inputmode="decimal" id="d-kg" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-sg">Specific gravity</label><input type="number" inputmode="decimal" id="d-sg" step="0.0001" placeholder="e.g. 0.5100" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-net">Net amount, excl. VAT</label><input type="number" inputmode="decimal" id="d-net" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-vat">VAT amount</label><input type="number" inputmode="decimal" id="d-vat" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field full"><label for="d-total">Total, incl. VAT</label><input type="number" inputmode="decimal" id="d-total" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-before">Gauge before (%)</label><input type="number" inputmode="decimal" id="d-before" min="0" max="100" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-after">Gauge after (%)</label><input type="number" inputmode="decimal" id="d-after" min="0" max="100" oninput="previewDelivery()"></div>
+          <div class="field full"><label for="d-note">Note (optional)</label><input type="text" id="d-note"></div>
         </div>
-        <div id="q-result" style="font-size:12px;margin-top:8px;line-height:1.6"></div>
+        <label class="check"><input type="checkbox" id="d-asreadings" checked> Also save the gauge levels as readings</label>
+        <div id="d-preview" style="margin-top:12px"></div>
+        <button class="btn" onclick="logDelivery()">Save delivery</button>
+        <div class="msg" id="d-msg"></div>
       </div>
-      <div style="margin-top:16px">
-        <div class="sl">All deliveries</div>
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Price paid, incl. VAT</h2>
+          <div class="chart"><canvas id="priceChart"></canvas></div>
+        </div>
+        <div class="panel">
+          <h2>Check a quote</h2>
+          <div class="field" style="margin-top:10px"><label for="q-price">Quoted price per litre, incl. VAT</label><input type="number" inputmode="decimal" id="q-price" step="0.001" oninput="checkQuote()"></div>
+          <div id="q-result" class="hint" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>All deliveries</h2>
         <div id="delivery-list"></div>
       </div>
-    </div>
+    </section>
 
     <!-- HISTORY -->
-    <div class="tab-content" id="tab-history">
-      <div class="sl">All readings</div>
-      <div id="history-list"></div>
-    </div>
+    <section class="tab-content" id="tab-history">
+      <h1 class="page-title">Readings</h1>
+      <div class="panel"><div id="history-list"></div></div>
+    </section>
 
     <!-- BOILER LOG -->
-    <div class="tab-content" id="tab-boiler">
-      <div class="sl">Log a boiler fault or incident</div>
-      <div class="hint">Level and temperature are filled in from your readings and the weather for that day; change them if you know better.</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div class="field"><label>Date</label><input type="date" id="i-date" onchange="prefillIncident()"></div>
-        <div class="field"><label>Error code</label><input type="text" id="i-code" list="i-codes" placeholder="e.g. F.28">
-          <datalist id="i-codes"><option value="F.28">Ignition failure</option><option value="F.29">Flame lost</option><option value="Other"></option></datalist></div>
-        <div class="field"><label>Tank level (%)</label><input type="number" id="i-level" min="0" max="100"></div>
-        <div class="field"><label>Outside temp (°C, day's low)</label><input type="number" id="i-temp" step="0.1"></div>
-        <div class="field" style="grid-column:1/-1"><label>What was done</label><input type="text" id="i-action" placeholder="e.g. Reset boiler, ordered emergency delivery"></div>
+    <section class="tab-content" id="tab-boiler">
+      <h1 class="page-title">Boiler log</h1>
+      <div class="panel">
+        <h2>Log a fault</h2>
+        <p class="lede">Level and temperature are filled in from your readings and that day's weather. Change them if you know better.</p>
+        <div class="form-grid">
+          <div class="field"><label for="i-date">Date</label><input type="date" id="i-date" onchange="prefillIncident()"></div>
+          <div class="field"><label for="i-code">Error code</label><input type="text" id="i-code" list="i-codes" placeholder="e.g. F.28">
+            <datalist id="i-codes"><option value="F.28">Ignition failure</option><option value="F.29">Flame lost</option><option value="Other"></option></datalist></div>
+          <div class="field"><label for="i-level">Tank level (%)</label><input type="number" inputmode="decimal" id="i-level" min="0" max="100"></div>
+          <div class="field"><label for="i-temp">Outside low (°C)</label><input type="number" inputmode="decimal" id="i-temp" step="0.1"></div>
+          <div class="field full"><label for="i-action">What was done</label><input type="text" id="i-action" placeholder="e.g. Reset boiler, ordered a delivery"></div>
+        </div>
+        <button class="btn" onclick="logIncident()">Save fault</button>
+        <div class="msg" id="i-msg"></div>
       </div>
-      <button class="btn" onclick="logIncident()">Save incident</button>
-      <div style="font-size:12px;margin-top:7px" id="i-msg"></div>
-      <div style="margin-top:20px">
-        <div class="sl">Pattern</div>
+      <div class="panel">
+        <h2>When faults happen</h2>
         <div id="i-summary" class="hint"></div>
-        <div style="position:relative;width:100%;height:200px"><canvas id="incChart"></canvas></div>
+        <div class="chart"><canvas id="incChart"></canvas></div>
       </div>
-      <div style="margin-top:16px">
-        <div class="sl">All incidents</div>
+      <div class="panel">
+        <h2>All faults</h2>
         <div id="incident-list"></div>
       </div>
-    </div>
+    </section>
 
     <!-- SETTINGS -->
-    <div class="tab-content" id="tab-settings">
-      <div class="sl">Tank</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
-        <div class="field"><label>Capacity (litres)</label><input type="number" id="s-cap" placeholder="1000"></div>
-        <div class="field"><label>Default price / litre</label><input type="number" id="s-price" step="0.001" placeholder="0.627"></div>
-        <div class="field"><label>Currency symbol</label><input type="text" id="s-cur" placeholder="€"></div>
+    <section class="tab-content" id="tab-settings">
+      <h1 class="page-title">Settings</h1>
+      <div class="panel">
+        <h2>Tank</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field"><label for="s-cap">Capacity (litres)</label><input type="number" inputmode="decimal" id="s-cap" placeholder="1000"></div>
+          <div class="field"><label for="s-price">Default price per litre</label><input type="number" inputmode="decimal" id="s-price" step="0.001" placeholder="0.627"></div>
+          <div class="field"><label for="s-cur">Currency symbol</label><input type="text" id="s-cur" placeholder="€"></div>
+        </div>
       </div>
-      <div class="sl">Refill alerts</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px">
-        <div class="field" style="grid-column:1/-1"><label>Order point</label>
-          <select id="s-mode" onchange="toggleAlertFields()">
-            <option value="auto">Automatic: daily use × lead time + safety floor</option>
-            <option value="seasonal">Seasonal levels</option>
-            <option value="fixed">Single fixed level</option>
-          </select></div>
-        <div class="field" data-mode="auto"><label>Delivery lead time (days)</label><input type="number" id="s-lead" step="0.5" placeholder="7"></div>
-        <div class="field" data-mode="auto"><label>Safety floor (%)</label><input type="number" id="s-safety" placeholder="25"></div>
-        <div class="field" data-mode="seasonal"><label>Winter: Dec–Feb (%)</label><input type="number" id="s-winter" placeholder="35"></div>
-        <div class="field" data-mode="seasonal"><label>Shoulder: Mar–Apr, Oct–Nov (%)</label><input type="number" id="s-shoulder" placeholder="30"></div>
-        <div class="field" data-mode="seasonal"><label>Summer: May–Sep (%)</label><input type="number" id="s-summer" placeholder="20"></div>
-        <div class="field" data-mode="fixed"><label>Refill alert (%)</label><input type="number" id="s-alert" placeholder="25"></div>
+      <div class="panel">
+        <h2>When to order</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field full"><label for="s-mode">Order point</label>
+            <select id="s-mode" onchange="toggleAlertFields()">
+              <option value="auto">Automatic</option>
+              <option value="seasonal">Different level per season</option>
+              <option value="fixed">One level all year</option>
+            </select></div>
+          <div class="field" data-mode="auto"><label for="s-lead">Delivery lead time (days)</label><input type="number" inputmode="decimal" id="s-lead" step="0.5" placeholder="7"></div>
+          <div class="field" data-mode="auto"><label for="s-safety">Safety floor (%)</label><input type="number" inputmode="decimal" id="s-safety" placeholder="25"></div>
+          <div class="field" data-mode="seasonal"><label for="s-winter">Winter, Dec–Feb (%)</label><input type="number" inputmode="decimal" id="s-winter" placeholder="35"></div>
+          <div class="field" data-mode="seasonal"><label for="s-shoulder">Mar–Apr and Oct–Nov (%)</label><input type="number" inputmode="decimal" id="s-shoulder" placeholder="30"></div>
+          <div class="field" data-mode="seasonal"><label for="s-summer">Summer, May–Sep (%)</label><input type="number" inputmode="decimal" id="s-summer" placeholder="20"></div>
+          <div class="field" data-mode="fixed"><label for="s-alert">Order at (%)</label><input type="number" inputmode="decimal" id="s-alert" placeholder="25"></div>
+        </div>
+        <div class="hint" id="alert-hint" style="margin:12px 0 0"></div>
       </div>
-      <div class="hint" id="alert-hint"></div>
-      <div class="sl">Consumption</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px">
-        <div class="field"><label>Gauge accuracy (± % points)</label><input type="number" id="s-gauge" step="0.5" placeholder="5"></div>
-        <div class="field"><label>Baseline use, L/day (blank = auto)</label><input type="number" id="s-baseline" step="0.1" placeholder="auto"></div>
+      <div class="panel">
+        <h2>Consumption</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field"><label for="s-gauge">Gauge accuracy (± points)</label><input type="number" inputmode="decimal" id="s-gauge" step="0.5" placeholder="5"></div>
+          <div class="field"><label for="s-baseline">Baseline L/day</label><input type="number" inputmode="decimal" id="s-baseline" step="0.1" placeholder="Auto"></div>
+        </div>
+        <div class="hint" style="margin:12px 0 0">Baseline is gas for hot water and cooking; anything above it counts as heating. Leave it blank to measure it from warm-weather periods (3 L/day until there are some).</div>
       </div>
-      <div class="hint">Baseline is gas used for hot water and cooking; anything above it counts as heating. Left blank, it is measured from warm-weather periods, assuming 3 L/day until there are some.</div>
-      <div class="sl">Location for weather</div>
-      <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px">
-        <div class="field"><label>City / location name</label><input type="text" id="s-city" placeholder="e.g. Piraeus, Greece"></div>
-        <button class="btn-sm" onclick="detectGPS()">Use GPS</button>
+      <div class="panel">
+        <h2>Location for weather</h2>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;margin-top:10px">
+          <div class="field"><label for="s-city">City or town</label><input type="text" id="s-city" placeholder="e.g. Piraeus, Greece"></div>
+          <button class="btn-sm" onclick="detectGPS()">Use my location</button>
+        </div>
+        <div class="msg" id="loc-msg"></div>
       </div>
-      <div style="font-size:12px;color:var(--t2);margin-bottom:10px" id="loc-msg"></div>
       <button class="btn" onclick="saveSettings()">Save settings</button>
-      <div style="font-size:12px;margin-top:7px" id="s-msg"></div>
-      <div style="margin-top:16px;padding-top:14px;border-top:0.5px solid var(--bdr);display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:13px;color:var(--t2)">Clear all readings</span>
-        <button class="btn-del" onclick="clearAll()">Clear all</button>
+      <div class="msg" id="s-msg"></div>
+      <div class="panel" style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div><h2>Delete all readings</h2><div class="hint" style="margin:0">Deliveries and faults are kept. This cannot be undone.</div></div>
+        <button class="btn-del" style="border-color:color-mix(in srgb,var(--red) 40%,transparent);padding:10px 14px" onclick="clearAll()">Delete readings</button>
       </div>
-    </div>
+    </section>
+  </main>
+
+  <!-- Mobile navigation -->
+  <nav class="bottomnav" aria-label="Main navigation">
+    <button class="nav-btn active" data-tab="dashboard" onclick="switchTab('dashboard')"><svg><use href="#i-home"/></svg>Tank</button>
+    <button class="nav-btn" data-tab="weather" onclick="switchTab('weather')"><svg><use href="#i-weather"/></svg>Weather</button>
+    <button class="nav-add" data-tab="log" onclick="switchTab('log')" aria-label="Log a reading"><svg><use href="#i-plus"/></svg></button>
+    <button class="nav-btn" data-tab="deliveries" onclick="switchTab('deliveries')"><svg><use href="#i-truck"/></svg>Deliveries</button>
+    <button class="nav-btn" id="nav-more" onclick="toggleMore()" aria-haspopup="true"><svg><use href="#i-more"/></svg>More</button>
+  </nav>
+  <div class="sheet-scrim" onclick="toggleMore(false)"></div>
+  <div class="sheet" role="menu">
+    <button class="sheet-item" data-tab="history" onclick="switchTab('history')"><svg><use href="#i-list"/></svg>Readings</button>
+    <button class="sheet-item" data-tab="boiler" onclick="switchTab('boiler')"><svg><use href="#i-flame"/></svg>Boiler log</button>
+    <button class="sheet-item" data-tab="settings" onclick="switchTab('settings')"><svg><use href="#i-gear"/></svg>Settings</button>
   </div>
 </div>
 
@@ -328,7 +551,7 @@ let wxCache = null;
 window.authSignIn = async function() {
   const email = document.getElementById('a-email').value.trim();
   const pass  = document.getElementById('a-pass').value;
-  setAuthMsg('Signing in…', 'var(--t2)');
+  setAuthMsg('Signing in…', 'var(--muted)');
   const { error } = await supabase.auth.signInWithPassword({ email, password: pass });
   if (error) setAuthMsg(error.message, 'var(--red)');
 };
@@ -337,7 +560,7 @@ window.authRegister = async function() {
   const email = document.getElementById('a-email').value.trim();
   const pass  = document.getElementById('a-pass').value;
   if (!email || !pass) { setAuthMsg('Please enter email and password.', 'var(--red)'); return; }
-  setAuthMsg('Creating account…', 'var(--t2)');
+  setAuthMsg('Creating account…', 'var(--muted)');
   const { error } = await supabase.auth.signUp({
     email, password: pass,
     options: { emailRedirectTo: window.location.href }
@@ -358,14 +581,14 @@ function setAuthMsg(msg, color) {
 
 async function handleSignedIn(user) {
   document.getElementById('auth-screen').style.display = 'none';
-  document.querySelector('.wrap').style.display = '';
+  document.querySelector('.app').style.display = '';
   await migrateFromLocalStorage(user.id);
   await loadFromSupabase(user.id);
 }
 
 function handleSignedOut() {
   document.getElementById('auth-screen').style.display = '';
-  document.querySelector('.wrap').style.display = 'none';
+  document.querySelector('.app').style.display = 'none';
   state = { settings: DEFAULT_SETTINGS(), readings:[], deliveries:[], incidents:[] };
   wxCache = null;
   setAuthMsg('', '');
@@ -414,6 +637,7 @@ async function loadFromSupabase(uid) {
   document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
   const email = (await supabase.auth.getUser()).data.user?.email || '';
   document.getElementById('app-sub').textContent = email;
+  document.getElementById('app-sub-side').textContent = email;
   render();
   if (state.settings.lat) fetchWeather(state.settings.lat, state.settings.lon, state.settings.city || 'your location');
 }
@@ -480,15 +704,22 @@ async function migrateFromLocalStorage(uid) {
 
 // ── TAB NAVIGATION ───────────────────────────────────────────────────
 
+window.toggleMore = function(open) {
+  const on = open ?? !document.body.classList.contains('sheet-open');
+  document.body.classList.toggle('sheet-open', on);
+};
+
 window.switchTab = function(name) {
-  const names = ['dashboard','weather','log','deliveries','history','boiler','settings'];
-  names.forEach(t => { document.getElementById('tab-'+t).classList.toggle('active', t===name); });
-  document.querySelectorAll('.tab').forEach((el,i) => el.classList.toggle('active', names[i]===name));
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.toggle('active', el.id === 'tab-'+name));
+  document.querySelectorAll('[data-tab]').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
+  document.getElementById('nav-more').classList.toggle('active', ['history','boiler','settings'].includes(name));
+  toggleMore(false);
+  window.scrollTo({ top: 0 });
   if (name==='dashboard') renderMainChart();
   if (name==='history')   renderHistory();
+  if (name==='weather')   { renderCorrChart(); renderWxPeriods(); renderForecast(); }
   if (name==='deliveries') renderDeliveries();
   if (name==='boiler')    { prefillIncident(); renderIncidents(); }
-  if (name==='weather')   { renderCorrChart(); renderWxPeriods(); renderForecast(); }
 };
 
 // ── DATA MUTATIONS ───────────────────────────────────────────────────
@@ -500,19 +731,19 @@ window.logReading = async function() {
   const note  = document.getElementById('f-note').value.trim();
   const msg   = document.getElementById('log-msg');
   if (!date || isNaN(level) || level < 0 || level > 100) {
-    msg.style.color = '#791F1F'; msg.textContent = 'Please enter a valid date and level (0–100).'; return;
+    msg.style.color = 'var(--red-ink)'; msg.textContent = 'Please enter a valid date and level (0–100).'; return;
   }
   const uid = (await supabase.auth.getUser()).data.user.id;
   const { data, error } = await supabase.from('readings').insert({
     user_id: uid, date, level, price, note: note || null
   }).select().single();
-  if (error) { msg.style.color = '#791F1F'; msg.textContent = error.message; return; }
+  if (error) { msg.style.color = 'var(--red-ink)'; msg.textContent = error.message; return; }
   state.readings.push({ id: data.id, date, level, price, note });
   state.readings.sort((a, b) => a.date.localeCompare(b.date));
   document.getElementById('f-level').value = '';
   document.getElementById('f-price').value = '';
   document.getElementById('f-note').value  = '';
-  msg.style.color = '#3B6D11'; msg.textContent = 'Reading saved!';
+  msg.style.color = 'var(--green-ink)'; msg.textContent = 'Reading saved!';
   setTimeout(() => msg.textContent = '', 2500);
   render();
 };
@@ -554,16 +785,16 @@ window.previewDelivery = function() {
   if (perL)  parts.push(`${cur}${perL.toFixed(3)}/L`);
   if (perKg) parts.push(`${cur}${perKg.toFixed(3)}/kg`);
   if (d.sg && !document.getElementById('d-sg').value) parts.push(`SG ${d.sg.toFixed(3)}`);
-  let html = parts.length ? `<div class="hint" style="margin:0">Works out at ${parts.join(' · ')} incl. VAT</div>` : '';
+  let html = parts.length ? `<div class="hint" style="margin:0">Works out at ${parts.join(', ')} including VAT.</div>` : '';
   if (d.after != null && d.after > MAX_FILL)
-    html += `<div class="alert a-warn" style="margin-top:6px"><div class="dot d-warn"></div><div>Filled to ${d.after}%, above the ${MAX_FILL}% maximum. The tank needs room for the liquid to expand as it warms.</div></div>`;
+    html += `<div class="alert a-warn" style="margin-top:10px"><div class="dot"></div><div>Filled to ${d.after}%, above the ${MAX_FILL}% maximum. The tank needs room for the liquid to expand as it warms.</div></div>`;
   el.innerHTML = html;
 };
 
 window.logDelivery = async function() {
   const d = completeDelivery(readDeliveryForm());
   const msg = document.getElementById('d-msg');
-  const bad = t => { msg.style.color = '#791F1F'; msg.textContent = t; };
+  const bad = t => { msg.style.color = 'var(--red-ink)'; msg.textContent = t; };
   if (!d.date || !d.litres || d.litres <= 0) return bad('Please enter the date and litres delivered.');
   if ([d.before, d.after].some(x => x != null && (x < 0 || x > 100))) return bad('Gauge levels must be 0–100.');
   const uid = (await supabase.auth.getUser()).data.user.id;
@@ -591,7 +822,7 @@ window.logDelivery = async function() {
   }
   ['d-supplier','d-litres','d-l15','d-kg','d-sg','d-net','d-vat','d-total','d-before','d-after','d-note'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('d-preview').innerHTML = '';
-  msg.style.color = '#3B6D11'; msg.textContent = 'Delivery saved!';
+  msg.style.color = 'var(--green-ink)'; msg.textContent = 'Delivery saved!';
   setTimeout(() => msg.textContent = '', 2500);
   render(); renderDeliveries();
 };
@@ -637,7 +868,7 @@ window.logIncident = async function() {
   const date = document.getElementById('i-date').value, code = document.getElementById('i-code').value.trim();
   const action = document.getElementById('i-action').value.trim(), level = v('i-level'), temp = v('i-temp');
   const msg = document.getElementById('i-msg');
-  const bad = t => { msg.style.color = '#791F1F'; msg.textContent = t; };
+  const bad = t => { msg.style.color = 'var(--red-ink)'; msg.textContent = t; };
   if (!date || (!code && !action)) return bad('Please enter a date and an error code or what happened.');
   if (level != null && (level < 0 || level > 100)) return bad('Tank level must be 0–100.');
   const uid = (await supabase.auth.getUser()).data.user.id;
@@ -648,7 +879,7 @@ window.logIncident = async function() {
   state.incidents.push(mapIncident(data));
   state.incidents.sort((a, b) => a.date.localeCompare(b.date));
   ['i-code','i-action'].forEach(id => document.getElementById(id).value = '');
-  msg.style.color = '#3B6D11'; msg.textContent = 'Incident saved!';
+  msg.style.color = 'var(--green-ink)'; msg.textContent = 'Incident saved!';
   setTimeout(() => msg.textContent = '', 2500);
   renderIncidents();
 };
@@ -704,7 +935,7 @@ window.saveSettings = async function() {
   }, { onConflict: 'user_id' });
   render();
   const m = document.getElementById('s-msg');
-  m.style.color = '#3B6D11'; m.textContent = 'Settings saved!';
+  m.style.color = 'var(--green-ink)'; m.textContent = 'Settings saved!';
   setTimeout(() => m.textContent = '', 2500);
 };
 
@@ -720,19 +951,19 @@ window.clearAll = async function() {
 
 window.detectGPS = function() {
   const m = document.getElementById('loc-msg');
-  m.style.color = 'var(--t2)'; m.textContent = 'Detecting location…';
+  m.style.color = 'var(--muted)'; m.textContent = 'Detecting location…';
   if (!navigator.geolocation) { m.textContent = 'GPS not available in this browser.'; return; }
   navigator.geolocation.getCurrentPosition(async pos => {
     state.settings.lat = parseFloat(pos.coords.latitude.toFixed(4));
     state.settings.lon = parseFloat(pos.coords.longitude.toFixed(4));
-    m.style.color = '#3B6D11'; m.textContent = 'Got location: '+state.settings.lat+', '+state.settings.lon;
+    m.style.color = 'var(--green-ink)'; m.textContent = 'Got location: '+state.settings.lat+', '+state.settings.lon;
     fetchWeather(state.settings.lat, state.settings.lon, state.settings.city || 'your location');
-  }, () => { m.style.color = '#791F1F'; m.textContent = 'Could not get GPS. Try typing your city instead.'; });
+  }, () => { m.style.color = 'var(--red-ink)'; m.textContent = 'Could not get GPS. Try typing your city instead.'; });
 };
 
 async function geocodeCity(city) {
   const m = document.getElementById('loc-msg');
-  m.style.color = 'var(--t2)'; m.textContent = 'Finding '+city+'…';
+  m.style.color = 'var(--muted)'; m.textContent = 'Finding '+city+'…';
   try {
     const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(city)+'&count=1&language=en&format=json');
     const d = await r.json();
@@ -742,17 +973,17 @@ async function geocodeCity(city) {
       state.settings.lon  = parseFloat(loc.longitude.toFixed(4));
       state.settings.city = loc.name + (loc.country ? ', '+loc.country : '');
       document.getElementById('s-city').value = state.settings.city;
-      m.style.color = '#3B6D11'; m.textContent = 'Found: '+state.settings.city+' ('+state.settings.lat+', '+state.settings.lon+')';
+      m.style.color = 'var(--green-ink)'; m.textContent = 'Found: '+state.settings.city+' ('+state.settings.lat+', '+state.settings.lon+')';
       fetchWeather(state.settings.lat, state.settings.lon, state.settings.city);
-    } else { m.style.color = '#791F1F'; m.textContent = 'City not found. Try a different spelling.'; }
-  } catch(e) { m.style.color = '#791F1F'; m.textContent = 'Could not geocode. Check your connection.'; }
+    } else { m.style.color = 'var(--red-ink)'; m.textContent = 'City not found. Try a different spelling.'; }
+  } catch(e) { m.style.color = 'var(--red-ink)'; m.textContent = 'Could not geocode. Check your connection.'; }
 }
 
 // ── WEATHER ──────────────────────────────────────────────────────────
 
 async function fetchWeather(lat, lon, name) {
   document.getElementById('wx-loc').textContent = name;
-  document.getElementById('wx-now').innerHTML = '<div style="font-size:12px;color:var(--t2);padding:6px 0">Fetching weather data…</div>';
+  document.getElementById('wx-now').innerHTML = emptyMsg('Loading the weather…');
   try {
     // The archive API covers full history but lags ~5 days, so the last week
     // (plus current conditions) comes from the forecast API.
@@ -814,23 +1045,23 @@ async function fetchWeather(lat, lon, name) {
     render();
   } catch(e) {
     console.error(e);
-    document.getElementById('wx-now').innerHTML = '<div style="font-size:12px;color:#791F1F;padding:6px 0">Could not load weather. Check your connection or location.</div>';
+    document.getElementById('wx-now').innerHTML = '<div class="empty bad-text">Couldn’t load the weather. Check your connection, or the town in Settings.</div>';
   }
 }
 
 function renderCurrentWeather(d) {
   const t = d.current.temperature_2m;
   const hdd = Math.max(0, 18-t);
-  const tCol = t<5 ? '#0C447C' : t<12 ? '#185FA5' : t<20 ? '#3B6D11' : '#993C1D';
-  const hddCol = hdd>10 ? '#E24B4A' : hdd>5 ? '#BA7517' : '#639922';
+  const tCol = t < RISK_TEMP ? 'var(--blue)' : 'var(--ink)';
+  const hddCol = hdd > 10 ? 'var(--red)' : hdd > 5 ? 'var(--amber-ink)' : 'var(--green-ink)';
   const daily = d.daily, lastI = Math.max(0, daily.time.lastIndexOf(d.today));
   const hi = daily.temperature_2m_max[lastI], lo = daily.temperature_2m_min[lastI];
   document.getElementById('wx-now').innerHTML = `
     <div class="wx-pair">
-      <div class="wx-big"><div class="wx-big-val" style="color:${tCol}">${t.toFixed(1)}°C</div><div class="wx-big-sub">${lo.toFixed(1)}° / ${hi.toFixed(1)}°</div><div class="wx-big-lbl">Temperature · low / high</div></div>
-      <div class="wx-big"><div class="wx-big-val" style="color:${hddCol}">${hdd.toFixed(1)}</div><div class="wx-big-sub">Base 18°C</div><div class="wx-big-lbl">Heating Degree Days</div></div>
+      <div class="wx-big"><div class="wx-big-lbl">Temperature</div><div class="wx-big-val" style="color:${tCol}">${t.toFixed(1)}°</div><div class="wx-big-sub">Low ${lo.toFixed(1)}°, high ${hi.toFixed(1)}°</div></div>
+      <div class="wx-big"><div class="wx-big-lbl">Heating degree days</div><div class="wx-big-val" style="color:${hddCol}">${hdd.toFixed(1)}</div><div class="wx-big-sub">Degrees below 18°C</div></div>
     </div>
-    <div style="font-size:11px;color:var(--t2);line-height:1.6">HDD = how far below 18°C the temperature is. A day at 4°C = 14 HDD. Higher HDD = more gas expected.</div>`;
+    <div class="hint" style="margin:0">A day averaging 4°C counts as 14 heating degree days. The higher the number, the more gas the house needs.</div>`;
 }
 
 // ── CALCULATIONS ─────────────────────────────────────────────────────
@@ -1178,59 +1409,110 @@ function getSupplyRisk(pct) {
 
 // ── RENDER ───────────────────────────────────────────────────────────
 
+// ── GAUGE ────────────────────────────────────────────────────────────
+// Drawn after the float gauge on the tank: 240° dial, red below the safety floor,
+// amber up to the order point, needle on the level.
+let gaugeAngle = 150;
+function renderGauge(pct, floorPct, orderPct) {
+  const svg = document.getElementById('gauge');
+  if (!svg) return;
+  const cx = 150, cy = 150, ang = v => 150 + 2.4 * Math.max(0, Math.min(100, v));
+  const pt = (a, r) => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  const arc = (v0, v1, r) => {
+    const a0 = ang(v0), a1 = ang(v1); if (a1 - a0 < 0.01) return '';
+    const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r);
+    return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  };
+  const has = pct != null;
+  const lvlCol = !has ? 'var(--line)' : pct <= floorPct ? 'var(--red)' : pct <= orderPct ? 'var(--amber)' : 'var(--blue)';
+  let ticks = '';
+  for (let v = 0; v <= 100; v += 5) {
+    const major = v % 20 === 0, [x0, y0] = pt(ang(v), 131), [x1, y1] = pt(ang(v), major ? 141 : 137);
+    ticks += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="var(--faint)" stroke-width="${major ? 1.6 : 1}"/>`;
+    if (major) { const [tx, ty] = pt(ang(v), 155); ticks += `<text x="${tx.toFixed(1)}" y="${(ty + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="var(--faint)" font-family="Instrument Sans, sans-serif">${v}</text>`; }
+  }
+  const target = has ? ang(pct) : 150;
+  svg.innerHTML = `
+    <path d="${arc(0, 100, 112)}" stroke="var(--sunk)" stroke-width="20" fill="none" stroke-linecap="round"/>
+    ${has ? `<path d="${arc(0, pct, 112)}" stroke="${lvlCol}" stroke-width="20" fill="none" stroke-linecap="round"/>` : ''}
+    <path d="${arc(0, floorPct, 126)}" stroke="var(--red)" stroke-width="4" fill="none"/>
+    <path d="${arc(floorPct, orderPct, 126)}" stroke="var(--amber)" stroke-width="4" fill="none"/>
+    ${ticks}
+    <g class="needle" style="transform-origin:${cx}px ${cy}px;transform:rotate(${gaugeAngle}deg)">
+      <line x1="${cx - 14}" y1="${cy}" x2="${cx + 92}" y2="${cy}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="8" fill="var(--panel)" stroke="var(--ink)" stroke-width="3"/>`;
+  const needle = svg.querySelector('.needle');
+  requestAnimationFrame(() => requestAnimationFrame(() => { needle.style.transform = `rotate(${target}deg)`; }));
+  gaugeAngle = target;
+}
+
 function render() {
   const s = getStats();
-  const cur = state.settings.currency;
+  const st = state.settings, cur = st.currency;
   const latest = state.readings[state.readings.length-1];
+  const fmt = d => new Date((typeof d === 'string' ? d : d.toISOString().slice(0,10))+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
   if (!s) {
-    ['m-level','m-liters','m-days','m-edate','m-daily','m-dcost','m-dunits','m-monthly','m-annual'].forEach(id => document.getElementById(id).textContent = '—');
-    document.getElementById('status-badge').innerHTML = '<span class="badge b-info">No data</span>';
-    document.getElementById('alert-box').innerHTML = '<div class="alert a-info"><div class="dot d-info"></div><div>Add your first reading in <strong>Log reading</strong>, then set your location in <strong>Settings</strong> for weather data.</div></div>';
+    ['m-level','m-liters','m-days','m-edate','m-daily','m-dcost','m-dunits','m-monthly','m-annual','m-level-note'].forEach(id => document.getElementById(id).textContent = '—');
+    document.getElementById('status-badge').innerHTML = '<span class="badge b-info">No readings yet</span>';
+    document.getElementById('alert-box').innerHTML = '<div class="alert a-info"><div class="dot"></div><div>Log your first gauge reading with the <strong>+</strong> button, then set your town in <strong>Settings</strong> to bring in the weather.</div></div>';
     document.getElementById('use-split').innerHTML = '';
-    renderMainChart(); return;
+    renderGauge(null, st.safetyPct, st.safetyPct);
+    renderMainChart(); renderOutlook(); return;
   }
   const fcst = getForecast();
-  document.getElementById('m-level').textContent   = s.latestPct+'%';
-  document.getElementById('m-liters').textContent  = s.latestL+' L · '+Math.round(s.latestL*getDensity())+' kg';
-  document.getElementById('m-days').textContent    = s.daysLeft != null ? '~'+s.daysLeft+' days' : '—';
-  document.getElementById('m-edate').textContent   = s.emptyDate ? 'Empty ~'+s.emptyDate.toLocaleDateString(undefined,{day:'numeric',month:'short'}) : 'Need 2+ readings';
+  const est = fcst && fcst.todayPct != null && fcst.staleDays >= 2;
+  const pct = est ? Math.round(fcst.todayPct) : s.latestPct;
+  const pctTxt = est ? `an estimated ${pct}% today (last reading ${s.latestPct}% on ${fmt(latest.date)})` : `${pct}%`;
+  const op  = getOrderPoint(s), ap = Math.round(op.pct);
+  const nowL = Math.round(pct / 100 * st.capacity);
+
+  // Hero
+  renderGauge(pct, st.safetyPct, ap);
+  document.getElementById('m-level').innerHTML    = pct+'<small>%</small>';
+  document.getElementById('m-liters').textContent = nowL+' L, about '+Math.round(nowL*getDensity())+' kg';
+  document.getElementById('m-level-note').textContent = est ? `Estimated from ${s.latestPct}% read on ${fmt(latest.date)}` : `Read on ${fmt(latest.date)}`;
   let daysToEmpty = s.daysLeft;
+  const plan = [];
   if (fcst?.emptyDate) {
-    const fmt = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
-    const left = Math.round(dayDiff(wxCache.today, fcst.emptyDate));
-    daysToEmpty = Math.max(0, left);
-    document.getElementById('m-days').textContent  = '~'+Math.max(0, left)+' days';
-    document.getElementById('m-edate').textContent = (fcst.orderBy ? 'Order by '+fmt(fcst.orderBy)+' · ' : '')+'empty ~'+fmt(fcst.emptyDate);
+    daysToEmpty = Math.max(0, Math.round(dayDiff(wxCache.today, fcst.emptyDate)));
+    if (fcst.orderBy) plan.push(`Order by <strong>${fmt(fcst.orderBy)}</strong>`);
+    plan.push(`Empty around ${fmt(fcst.emptyDate)}`);
     document.getElementById('m-days').title = 'Weather-adjusted. Straight-line estimate: '+(s.daysLeft ?? '?')+' days from the last reading.';
-  } else if (s.daysRange) document.getElementById('m-days').title = 'Range given gauge accuracy: '+s.daysRange[0]+'–'+(s.daysRange[1] ?? '?')+' days';
+  } else if (s.emptyDate) {
+    plan.push(`Order when the gauge reads ${ap}%`, `Empty around ${fmt(s.emptyDate)}`);
+    if (s.daysRange) document.getElementById('m-days').title = 'Range given gauge accuracy: '+s.daysRange[0]+'–'+(s.daysRange[1] ?? '?')+' days';
+  } else plan.push('Needs 2 or more readings');
+  document.getElementById('m-days').textContent = daysToEmpty != null ? daysToEmpty+' days' : '—';
+  document.getElementById('m-edate').innerHTML  = plan.map(x => `<div>${x}</div>`).join('');
+
+  // Use
   if (s.dailyL != null) {
     const u = perDay(s.dailyL), e = perDay(s.dailyErr);
-    document.getElementById('m-daily').innerHTML  = s.dailyL.toFixed(1)+' <span style="font-size:14px;color:var(--t2)">± '+s.dailyErr.toFixed(1)+' L/day</span>';
-    document.getElementById('m-dcost').textContent  = cur+u.cost.toFixed(2)+' ± '+e.cost.toFixed(2)+'/day';
-    document.getElementById('m-dunits').textContent = u.kg.toFixed(1)+' kg · '+Math.round(u.kWh)+' kWh/day';
+    document.getElementById('m-daily').innerHTML  = s.dailyL.toFixed(1)+' <span class="pm">± '+s.dailyErr.toFixed(1)+' L/day</span>';
+    document.getElementById('m-dcost').textContent  = cur+u.cost.toFixed(2)+' ± '+e.cost.toFixed(2)+' a day';
+    document.getElementById('m-dunits').textContent = u.kg.toFixed(1)+' kg, '+Math.round(u.kWh)+' kWh a day';
     const b = getBaseline(), heat = Math.max(0, s.dailyL - b.L);
-    const span = s.recent ? `Over the last ${Math.round(s.recent.days)} days of readings` : 'Average over all readings';
+    const span = s.recent ? `Over the last ${Math.round(s.recent.days)} days` : 'Across all readings';
     document.getElementById('use-split').innerHTML =
-      `${span}: <strong>${Math.min(b.L, s.dailyL).toFixed(1)} L/day baseline</strong> (hot water, cooking; ${b.how}) + <strong>${heat.toFixed(1)} L/day heating</strong> (${cur}${(heat*getPrice()).toFixed(2)}/day). ± ranges reflect the gauge's ±${state.settings.gaugeErr}-point accuracy.`;
+      `${span}, <strong>${Math.min(b.L, s.dailyL).toFixed(1)} L/day</strong> went on hot water and cooking (${b.how}) and <strong>${heat.toFixed(1)} L/day</strong> on heating, ${cur}${(heat*getPrice()).toFixed(2)} a day. Ranges allow for the gauge's ±${st.gaugeErr}-point accuracy.`;
   } else {
     ['m-daily','m-dcost','m-dunits'].forEach(id => document.getElementById(id).textContent = '—');
     document.getElementById('use-split').innerHTML = '';
   }
-  document.getElementById('m-monthly').textContent = s.monthly  != null ? cur+Math.round(s.monthly) : '—';
-  document.getElementById('m-annual').textContent  = s.annual   != null ? 'Est. '+cur+Math.round(s.annual)+'/yr' : '—';
-  const est = fcst && fcst.todayPct != null && fcst.staleDays >= 2;
-  const pct = est ? Math.round(fcst.todayPct) : s.latestPct;
-  const pctTxt = est ? `an estimated ${pct}% today (last reading ${s.latestPct}% on ${latest.date})` : `${pct}%`;
-  const op  = getOrderPoint(s), ap = Math.round(op.pct);
-  const box = (cls, html) => `<div class="alert a-${cls}" style="margin-bottom:8px"><div class="dot d-${cls}"></div><div>${html}</div></div>`;
+  document.getElementById('m-monthly').textContent = s.monthly != null ? cur+Math.round(s.monthly) : '—';
+  document.getElementById('m-annual').textContent  = s.annual  != null ? 'About '+cur+Math.round(s.annual)+' a year on average' : '—';
+
+  // Status and alerts
+  const box = (cls, html) => `<div class="alert a-${cls}"><div class="dot"></div><div>${html}</div></div>`;
   let sh, ah = '';
-  if (pct <= ap)      { sh='<span class="badge b-danger">Order a refill</span>'; ah=box('danger', `Tank at <strong>${pctTxt}</strong>, at or below the order point of <strong>${ap}%</strong> (${op.how}). Order a refill now${daysToEmpty!=null?' (~'+daysToEmpty+' days until empty)':''}.`); }
-  else if (pct<=ap+10){ sh='<span class="badge b-warn">Getting low</span>';    ah=box('warn', `Tank at <strong>${pctTxt}</strong>. Order point is <strong>${ap}%</strong> (${op.how}), so plan a refill soon.`); }
-  else                { sh='<span class="badge b-ok">Level OK</span>'; }
+  if (pct <= ap)      { sh='<span class="badge b-danger">Order now</span>'; ah=box('danger', `Tank at <strong>${pctTxt}</strong>, at or below the order point of <strong>${ap}%</strong> (${op.how}). Order a refill now${daysToEmpty!=null?', about '+daysToEmpty+' days until empty':''}.`); }
+  else if (pct<=ap+10){ sh='<span class="badge b-warn">Order soon</span>';  ah=box('warn', `Tank at <strong>${pctTxt}</strong>. The order point is <strong>${ap}%</strong> (${op.how}), so plan a refill soon.`); }
+  else                { sh='<span class="badge b-ok">Level fine</span>'; }
   const risk = getSupplyRisk(pct);
   if (risk) {
     sh = '<span class="badge b-danger">Supply risk</span>';
-    ah = box('danger', `<strong>Low-level gas supply risk.</strong> Tank at ${pctTxt} and the low on ${risk.t} is <strong>${risk.lo.toFixed(1)}°C</strong>. At low levels in the cold the tank may not vaporise enough gas, and the boiler can lock out (e.g. F.28). Get a delivery as soon as possible.`) + ah;
+    ah = box('danger', `<strong>Low-level gas supply risk.</strong> Tank at ${pctTxt} and the low on ${fmt(risk.t)} is <strong>${risk.lo.toFixed(1)}°C</strong>. At low levels in the cold the tank may not vaporise enough gas, and the boiler can lock out (F.28). Get a delivery as soon as possible.`) + ah;
   }
   document.getElementById('status-badge').innerHTML = sh;
   document.getElementById('alert-box').innerHTML   = ah;
@@ -1242,9 +1524,7 @@ function renderCorrChart() {
   const canvas = document.getElementById('corrChart');
   if (!canvas) return;
   if (charts.corr) { charts.corr.destroy(); charts.corr = null; }
-  const isDark   = matchMedia('(prefers-color-scheme:dark)').matches;
-  const textCol  = isDark ? '#9c9a92' : '#73726c';
-  const gridCol  = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+  const { textCol, gridCol } = chartColors();
   const corr     = document.getElementById('corr-label');
   const periods  = getPeriods();
   if (!wxCache || !periods.length) { corr.textContent = !wxCache ? 'Set your location in Settings to enable weather correlation.' : 'Add 2+ readings to see correlation.'; return; }
@@ -1258,8 +1538,8 @@ function renderCorrChart() {
     const num = xs.reduce((s,v,i)=>s+(v-mx)*(ys[i]-my),0);
     const den = Math.sqrt(xs.reduce((s,v)=>s+(v-mx)**2,0)*ys.reduce((s,v)=>s+(v-my)**2,0));
     const rv = den ? num/den : 0;
-    const dir = rv<-0.3 ? 'colder = more gas used' : rv>0.3 ? 'warmer = more gas used' : 'no clear temperature relationship yet';
-    corr.textContent = 'Correlation r='+rv.toFixed(2)+' — '+dir;
+    const dir = rv<-0.3 ? 'Colder periods use more gas' : rv>0.3 ? 'Warmer periods use more gas, which is unusual' : 'No clear link with temperature yet';
+    corr.textContent = dir+' (correlation '+rv.toFixed(2).replace('-', '−')+').';
     const ssX = xs.reduce((s,v)=>s+(v-mx)**2,0);
     if (ssX) {
       const slope = num / ssX, intercept = my - slope * mx;
@@ -1268,31 +1548,30 @@ function renderCorrChart() {
     }
   } else { corr.textContent = 'One period so far — add more readings to build the correlation.'; }
 
-  const corrDatasets = [{ label:'Period', data:pts, backgroundColor:'rgba(55,138,221,0.65)', borderColor:'#185FA5', pointRadius:7, pointHoverRadius:9 }];
+  const corrDatasets = [{ label:'Period', data:pts, backgroundColor:rgba(P().blue,0.6), borderColor:P().blue, pointRadius:7, pointHoverRadius:9 }];
   if (trendPts) corrDatasets.push({ type:'line', label:'Trend', data:trendPts,
-    borderColor:'rgba(226,75,74,0.65)', borderWidth:1.5, borderDash:[5,4], pointRadius:0, fill:false });
+    borderColor:P().amber, borderWidth:1.5, borderDash:[5,4], pointRadius:0, fill:false });
 
   charts.corr = new Chart(canvas, { type:'scatter', data:{ datasets: corrDatasets },
     options:{ responsive:true, maintainAspectRatio:false,
       plugins:{ legend:{display:false}, tooltip:{ filter: ctx => ctx.dataset.label==='Period', callbacks:{ label:ctx=>[`Avg temp: ${ctx.parsed.x}°C`,`Avg HDD: ${ctx.raw.hdd}`,`Usage: ${ctx.parsed.y} L/day`,ctx.raw.label] }} },
-      scales:{ x:{ title:{display:true,text:'Avg temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
-               y:{ title:{display:true,text:'Daily gas use (L/day)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} } } } });
+      scales:{ x:{ title:{display:true,text:'Avg temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+               y:{ title:{display:true,text:'Daily gas use (L/day)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} } } } });
 }
 
 function renderWxPeriods() {
   const el = document.getElementById('wx-periods');
   if (!el) return;
   const periods = getPeriods();
-  if (!wxCache || !periods.length) { el.innerHTML = '<div style="font-size:12px;color:var(--t2);padding:6px 0">'+(wxCache?'Add 2+ readings to see breakdown.':'Set your location in Settings first.')+'</div>'; return; }
+  if (!wxCache || !periods.length) { el.innerHTML = emptyMsg(wxCache ? 'Add 2 or more readings to see periods.' : 'Set your location in Settings first.'); return; }
   const cur = state.settings.currency, price = getPrice();
-  el.innerHTML = periods.map(p => {
-    const wx   = wxForPeriod(p.start, p.end);
+  el.innerHTML = [...periods].reverse().map(p => {
+    const wx = wxForPeriod(p.start, p.end);
     const cost = Math.max(0, p.usedL) * price;
-    const tStr = (p.lowConfidence ? 'low confidence · ' : '') + (wx ? `${wx.avgTemp.toFixed(1)}°C avg` : 'no weather data');
-    const hddStr = wx ? ` · ${wx.avgHDD.toFixed(1)} HDD/day` : '';
-    const lohi   = wx ? ` · ${wx.lastLo.toFixed(0)}–${wx.lastHi.toFixed(0)}°C range` : '';
-    return `<div class="row"><div><div style="font-weight:500;font-size:13px">${p.start} → ${p.end}</div><div style="font-size:11px;color:var(--t2);margin-top:2px;font-family:'Courier New',monospace">${tStr}${hddStr}${lohi}</div></div>
-    <div style="text-align:right;flex-shrink:0;margin-left:12px"><div style="font-size:13px">${p.dailyL.toFixed(1)} ± ${p.errL.toFixed(1)} L/day</div><div style="font-size:11px;color:var(--t2);font-family:'Courier New',monospace">${cur}${cost.toFixed(0)} total</div></div></div>`;
+    const sub = [p.lowConfidence ? '<span class="warn-text">Low confidence</span>' : null,
+                 wx ? `${wx.avgTemp.toFixed(1)}°C average, ${wx.avgHDD.toFixed(1)} HDD a day` : 'No weather data',
+                 `${Math.round(p.days)} days`].filter(Boolean).join('<br>');
+    return listRow(`${fmtDay(p.start)} – ${fmtDate(p.end)}`, sub, `${p.dailyL.toFixed(1)} L/day`, `± ${p.errL.toFixed(1)}<br>${cur}${cost.toFixed(0)} in total`);
   }).join('');
 }
 
@@ -1300,16 +1579,14 @@ function renderMainChart() {
   const canvas = document.getElementById('mainChart');
   if (!canvas) return;
   if (charts.main) { charts.main.destroy(); charts.main = null; }
-  const isDark  = matchMedia('(prefers-color-scheme:dark)').matches;
-  const textCol = isDark ? '#9c9a92' : '#73726c';
-  const gridCol = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+  const { textCol, gridCol } = chartColors();
 
   const periods = getPeriods();
   if (!periods.length) {
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = textCol;
-    ctx.font = '12px "Courier New", monospace';
+    ctx.font = '13px "Instrument Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('Add 2+ readings to see consumption chart', canvas.width / 2, canvas.height / 2);
     return;
@@ -1329,26 +1606,26 @@ function renderMainChart() {
 
   const datasets = [
     { label:'Baseline', data:baseData, stack:'use',
-      backgroundColor: periods.map(p => `rgba(180,178,169,${alpha(p, 0.7)})`), borderWidth:0, yAxisID:'y', order:2 },
+      backgroundColor: periods.map(p => rgba(P().faint, alpha(p, 0.55))), borderWidth:0, yAxisID:'y', order:2 },
     { label:'Heating', data:heatData, stack:'use',
-      backgroundColor: periods.map(p => `rgba(55,138,221,${alpha(p, 0.55)})`), borderColor:'#378ADD',
+      backgroundColor: periods.map(p => rgba(P().blue, alpha(p, 0.85))), borderColor:P().blue, borderRadius:4,
       borderWidth: periods.map(p => p.lowConfidence ? 0 : 1.5), yAxisID:'y', order:2 }
   ];
 
   const scales = {
-    y:  { min:0, stacked:true, position:'left',  title:{display:true,text:'L/day',color:textCol,font:{size:10}},
-           ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
-    x:  { stacked:true, ticks:{color:textCol,font:{size:10},maxRotation:30}, grid:{color:gridCol} }
+    y:  { min:0, stacked:true, position:'left',  title:{display:true,text:'L/day',color:textCol,font:{size:11}},
+           ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+    x:  { stacked:true, ticks:{color:textCol,font:{size:11},maxRotation:30}, grid:{color:gridCol} }
   };
 
   if (hasWeather) {
     const tempData = periods.map(p => { const wx = wxForPeriod(p.start, p.end); return wx ? +wx.avgTemp.toFixed(1) : null; });
     datasets.push({ label:'Avg temp (°C)', type:'line', data:tempData,
-      borderColor:'#E24B4A', backgroundColor:'transparent', borderWidth:2,
-      pointRadius:4, pointBackgroundColor:'#E24B4A', tension:0, spanGaps:false,
+      borderColor:P().amber, backgroundColor:'transparent', borderWidth:2,
+      pointRadius:4, pointBackgroundColor:P().amber, tension:0, spanGaps:false,
       yAxisID:'y2', order:1 });
-    scales.y2 = { position:'right', title:{display:true,text:'°C',color:'#C04828',font:{size:10}},
-                  ticks:{color:'#C04828',font:{size:10},callback:v=>v+'°C'}, grid:{display:false} };
+    scales.y2 = { position:'right', title:{display:true,text:'°C',color:textCol,font:{size:11}},
+                  ticks:{color:textCol,font:{size:11},callback:v=>v+'°'}, grid:{display:false} };
   }
 
   charts.main = new Chart(canvas, { type:'bar', data:{ labels, datasets },
@@ -1365,39 +1642,46 @@ function renderMainChart() {
       scales } });
 }
 
+const fmtDay  = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
+const fmtDate = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+const emptyMsg = t => `<div class="empty">${t}</div>`;
+const listRow = (title, sub, endValue, endSub, action) => `<div class="list-row"><div class="lr-main"><div class="lr-title">${title}</div>${sub ? `<div class="lr-sub">${sub}</div>` : ''}</div>`
+  + `<div class="lr-end">${endValue ? `<div class="lr-value">${endValue}</div>` : ''}${endSub ? `<div class="lr-sub">${endSub}</div>` : ''}${action || ''}</div></div>`;
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const chartColors = () => {
-  const isDark = matchMedia('(prefers-color-scheme:dark)').matches;
-  return { textCol: isDark ? '#9c9a92' : '#73726c', gridCol: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)' };
-};
+// Charts draw on canvas, so read the palette from the CSS variables (follows dark mode).
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const rgba = (hex, a) => { const h = hex.replace('#',''); const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16) || 0;
+  return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; };
+const P = () => ({ blue: cssVar('--blue'), amber: cssVar('--amber'), red: cssVar('--red'), green: cssVar('--green'), faint: cssVar('--faint') });
+const chartColors = () => ({ textCol: cssVar('--muted'), gridCol: rgba(cssVar('--line'), 0.8) });
+Chart.defaults.font.family = "'Instrument Sans', system-ui, sans-serif";
+Chart.defaults.font.size = 12;
 
 function renderDeliveries() {
   const el = document.getElementById('delivery-list');
   if (!el) return;
-  const cur = state.settings.currency, mono = "font-family:'Courier New',monospace";
+  const cur = state.settings.currency;
   const list = [...state.deliveries].reverse();
   el.innerHTML = !list.length
-    ? '<div style="font-size:13px;color:var(--t2);padding:8px 0;font-family:monospace">No deliveries yet.</div>'
+    ? emptyMsg('No deliveries yet. Log one above from your next invoice.')
     : list.map(d => {
       const { perL, perKg } = deliveryUnitPrices(d);
       const g = gaugeCheck(d);
       const lines = [
-        [d.litres+' L', d.litres15!=null ? d.litres15+' L @15°C' : null, d.kg!=null ? d.kg+' kg' : null, d.sg!=null ? 'SG '+d.sg : null].filter(Boolean).join(' · '),
-        [d.net!=null ? 'net '+cur+d.net.toFixed(2) : null, d.vat!=null ? 'VAT '+cur+d.vat.toFixed(2) : null, d.total!=null ? 'total '+cur+d.total.toFixed(2) : null].filter(Boolean).join(' · ')
+        [d.litres+' L', d.litres15!=null ? d.litres15+' L at 15°C' : null, d.kg!=null ? d.kg+' kg' : null, d.sg!=null ? 'SG '+d.sg : null].filter(Boolean).join(', '),
+        [d.net!=null ? 'Net '+cur+d.net.toFixed(2) : null, d.vat!=null ? 'VAT '+cur+d.vat.toFixed(2) : null, d.total!=null ? 'total '+cur+d.total.toFixed(2) : null].filter(Boolean).join(', ')
       ].filter(Boolean);
       if (g) {
         const ok = Math.abs(g.diff) <= state.settings.gaugeErr;
-        const verdict = ok ? 'consistent with the delivery'
-          : `gauge ${g.diff > 0 ? 'over' : 'under'}-reads by ~${Math.abs(g.diff).toFixed(0)} pts`;
-        lines.push(`<span style="color:${ok ? 'var(--green)' : 'var(--amber)'}">Gauge ${g.before}% → ${g.after}% (+${g.shown.toFixed(0)} pts, expected +${g.expected.toFixed(0)}): ${verdict}${g.impliedCapacity && !ok ? ` · implies ~${Math.round(g.impliedCapacity)} L tank` : ''}${g.inferred ? ' · from nearby readings' : ''}</span>`);
+        const verdict = ok ? 'matches the delivery'
+          : `reads ${Math.abs(g.diff).toFixed(0)} points ${g.diff > 0 ? 'high' : 'low'}${g.impliedCapacity ? `, as if the tank held ${Math.round(g.impliedCapacity)} L` : ''}`;
+        lines.push(`<span class="${ok ? 'ok-text' : 'warn-text'}">Gauge ${g.before}% to ${g.after}%, expected +${g.expected.toFixed(0)}: ${verdict}${g.inferred ? ' (from nearby readings)' : ''}</span>`);
       }
-      const over = d.after != null && d.after > MAX_FILL ? ` <span class="badge b-warn">filled to ${d.after}%</span>` : '';
-      return `<div class="row" style="align-items:flex-start"><div style="min-width:0">
-        <div><span style="${mono};font-size:13px">${d.date}</span>${d.supplier ? ` <span style="font-size:12px;color:var(--t2)">${esc(d.supplier)}</span>` : ''}${over}</div>
-        <div style="font-size:11px;color:var(--t2);margin-top:3px;${mono};line-height:1.6">${lines.join('<br>')}${d.note ? '<br>'+esc(d.note) : ''}</div></div>
-        <div style="text-align:right;flex-shrink:0;margin-left:12px"><div style="font-size:13px">${perL ? cur+perL.toFixed(3)+'/L' : '—'}</div>
-        <div style="font-size:11px;color:var(--t2);${mono}">${perKg ? cur+perKg.toFixed(3)+'/kg' : ''}</div>
-        <button class="btn-del" style="margin-top:6px" onclick="deleteDelivery('${d.id}')">Delete</button></div></div>`;
+      if (d.after != null && d.after > MAX_FILL) lines.push(`<span class="warn-text">Filled to ${d.after}%, above the ${MAX_FILL}% maximum</span>`);
+      if (d.note) lines.push(esc(d.note));
+      return listRow(`${fmtDate(d.date)}${d.supplier ? `<span class="soft">${esc(d.supplier)}</span>` : ''}`, lines.join('<br>'),
+        perL ? cur+perL.toFixed(3)+'/L' : '—', perKg ? cur+perKg.toFixed(3)+'/kg' : '',
+        `<button class="btn-del" onclick="deleteDelivery('${d.id}')">Delete</button>`);
     }).join('');
   renderPriceChart();
   checkQuote();
@@ -1412,22 +1696,22 @@ function renderPriceChart() {
   if (!pts.length) {
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = textCol; ctx.font = '12px "Courier New", monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = textCol; ctx.font = '13px "Instrument Sans", sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('Log a delivery with its total to see price history', canvas.width / 2, canvas.height / 2);
     return;
   }
   const cur = state.settings.currency;
-  const datasets = [{ label:'per L', data: pts.map(x => +x.perL.toFixed(3)), borderColor:'#185FA5', backgroundColor:'#185FA5', pointRadius:4, tension:0, yAxisID:'y' }];
+  const datasets = [{ label:'per L', data: pts.map(x => +x.perL.toFixed(3)), borderColor:P().blue, backgroundColor:P().blue, pointRadius:4, tension:0, yAxisID:'y' }];
   const hasKg = pts.some(x => x.perKg);
-  if (hasKg) datasets.push({ label:'per kg', data: pts.map(x => x.perKg ? +x.perKg.toFixed(3) : null), borderColor:'#BA7517', backgroundColor:'#BA7517', borderDash:[4,3], pointRadius:3, tension:0, yAxisID:'y2', spanGaps:true });
+  if (hasKg) datasets.push({ label:'per kg', data: pts.map(x => x.perKg ? +x.perKg.toFixed(3) : null), borderColor:P().amber, backgroundColor:P().amber, borderDash:[4,3], pointRadius:3, tension:0, yAxisID:'y2', spanGaps:true });
   const scales = {
-    y: { position:'left', title:{display:true,text:cur+'/L',color:textCol,font:{size:10}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
-    x: { ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} }
+    y: { position:'left', title:{display:true,text:cur+'/L',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+    x: { ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} }
   };
-  if (hasKg) scales.y2 = { position:'right', title:{display:true,text:cur+'/kg',color:'#BA7517',font:{size:10}}, ticks:{color:'#BA7517',font:{size:10}}, grid:{display:false} };
-  charts.price = new Chart(canvas, { type:'line', data:{ labels: pts.map(x => x.d.date), datasets },
+  if (hasKg) scales.y2 = { position:'right', title:{display:true,text:cur+'/kg',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{display:false} };
+  charts.price = new Chart(canvas, { type:'line', data:{ labels: pts.map(x => fmtDate(x.d.date)), datasets },
     options:{ responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:hasKg, labels:{color:textCol,boxWidth:10,font:{size:10}}},
+      plugins:{ legend:{display:hasKg, labels:{color:textCol,boxWidth:10,font:{size:11}}},
         tooltip:{ callbacks:{ label: ctx => ` ${cur}${ctx.parsed.y} ${ctx.dataset.label}`, afterBody: items => pts[items[0].dataIndex].d.supplier || '' } } },
       scales } });
 }
@@ -1438,15 +1722,15 @@ window.checkQuote = function() {
   const q = parseFloat(document.getElementById('q-price').value);
   const cur = state.settings.currency;
   const past = state.deliveries.map(d => ({ d, p: deliveryUnitPrices(d).perL })).filter(x => x.p);
-  if (isNaN(q)) { el.innerHTML = past.length ? '' : '<span style="color:var(--t2)">Log deliveries with totals to compare quotes against.</span>'; return; }
-  if (!past.length) { el.innerHTML = '<span style="color:var(--t2)">No past deliveries with prices to compare against yet.</span>'; return; }
+  if (isNaN(q)) { el.innerHTML = past.length ? '' : 'Log deliveries with their totals to compare quotes against them.'; return; }
+  if (!past.length) { el.innerHTML = 'No past deliveries with prices to compare against yet.'; return; }
   const last = past[past.length-1], min = past.reduce((a, b) => b.p < a.p ? b : a);
   const avg = past.reduce((s, x) => s + x.p, 0) / past.length;
   const cmp = (ref, label) => { const pct = (q - ref) / ref * 100;
-    const col = pct > 2 ? 'var(--red)' : pct < -2 ? 'var(--green)' : 'var(--t2)';
-    return `<div><span style="color:${col}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span> vs ${label} (${cur}${ref.toFixed(3)}/L)</div>`; };
+    const col = pct > 2 ? 'var(--red-ink)' : pct < -2 ? 'var(--green-ink)' : 'var(--muted)';
+    return `<div><span style="color:${col};font-weight:600">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span> vs ${label} (${cur}${ref.toFixed(3)}/L)</div>`; };
   el.innerHTML = cmp(last.p, `last delivery on ${last.d.date}`) + cmp(avg, `average of ${past.length}`) + cmp(min.p, `cheapest, ${min.d.date}`)
-    + `<div style="color:var(--t2)">A typical ${Math.round(state.settings.capacity*0.6)} L fill (25% → 85%): ${cur}${(q*state.settings.capacity*0.6).toFixed(0)} (${(q > last.p ? '+' : '')}${cur}${((q-last.p)*state.settings.capacity*0.6).toFixed(0)} vs last price)</div>`;
+    + `<div style="margin-top:6px">A typical ${Math.round(state.settings.capacity*0.6)} L fill (25% → 85%): ${cur}${(q*state.settings.capacity*0.6).toFixed(0)} (${(q > last.p ? '+' : '')}${cur}${((q-last.p)*state.settings.capacity*0.6).toFixed(0)} vs last price)</div>`;
 };
 
 function renderOutlook() {
@@ -1454,19 +1738,18 @@ function renderOutlook() {
   if (!el) return;
   const o = getOutlook();
   if (!o) { el.innerHTML = '<div class="hint">Needs your location and a few readings in heating weather.</div>'; return; }
-  const cur = state.settings.currency, mono = "font-family:'Courier New',monospace";
-  const fmt = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
-  const mName = ym => new Date(ym+'-01T00:00:00').toLocaleDateString(undefined,{month:'short',year:'2-digit'});
-  document.getElementById('outlook-title').textContent = `Heating season ${o.season.label} · ${o.season.upcoming ? 'expected' : 'rest of season'}`;
+  const cur = state.settings.currency;
+  const mName = ym => new Date(ym+'-01T00:00:00').toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  document.getElementById('outlook-title').textContent = o.season.upcoming ? `Next heating season, ${o.season.label}` : `Rest of the heating season`;
   const buy = o.refills.reduce((t, r) => t + r.cost, 0);
-  el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px">
-      <div class="metric"><div class="ml">Gas to ${fmt(o.season.end)}</div><div class="mv">${Math.round(o.totalL)} L</div><div class="ms">${cur}${Math.round(o.cost)} at ${cur}${o.price.toFixed(3)}/L</div></div>
-      <div class="metric"><div class="ml">Refills</div><div class="mv">${o.refills.length}</div><div class="ms">${cur}${Math.round(buy)} to buy</div></div>
-      <div class="metric"><div class="ml">Left on ${fmt(o.season.end)}</div><div class="mv">${Math.round(o.endL / state.settings.capacity * 100)}%</div><div class="ms">${Math.round(o.endL)} L</div></div>
+  el.innerHTML = `<div class="figs">
+      <div class="fig"><div class="fig-label">Gas to ${fmtDay(o.season.end)}</div><div class="fig-value">${Math.round(o.totalL)} L</div><div class="fig-sub">${cur}${Math.round(o.cost)}</div></div>
+      <div class="fig"><div class="fig-label">Refills</div><div class="fig-value">${o.refills.length}</div><div class="fig-sub">${cur}${Math.round(buy)} to buy</div></div>
+      <div class="fig"><div class="fig-label">Left on ${fmtDay(o.season.end)}</div><div class="fig-value">${Math.round(o.endL / state.settings.capacity * 100)}%</div><div class="fig-sub">${Math.round(o.endL)} L</div></div>
     </div>`
-    + o.refills.map(r => `<div class="row"><div>Refill ~${fmt(r.date)} <span style="font-size:11px;color:var(--t2);${mono}">order by ${fmt(r.orderBy)}</span></div><div style="${mono};font-size:12px">${Math.round(r.litres)} L · ${cur}${Math.round(r.cost)}</div></div>`).join('')
-    + `<div style="margin-top:8px">` + o.months.map(([ym, m]) => `<div class="row"><div style="${mono};font-size:12px">${mName(ym)}</div><div style="font-size:12px;color:var(--t2);${mono}">${Math.round(m.hdd)} HDD · ${Math.round(m.L)} L · ${cur}${Math.round(m.L * o.price)}</div></div>`).join('') + `</div>`
-    + `<div class="hint" style="margin-top:8px">Uses the 15-day forecast, then 3-year average weather for each date, your ${state.settings.safetyPct}% safety floor and refills to ${fillTarget()}%. Prices at the latest ${cur}/L.</div>`;
+    + o.refills.map(r => listRow(`Refill around ${fmtDay(r.date)}`, `Order by ${fmtDay(r.orderBy)}`, `${cur}${Math.round(r.cost)}`, `${Math.round(r.litres)} L`)).join('')
+    + o.months.map(([ym, m]) => listRow(mName(ym), `${Math.round(m.hdd)} heating degree days`, `${cur}${Math.round(m.L * o.price)}`, `${Math.round(m.L)} L`)).join('')
+    + `<div class="hint" style="margin:12px 0 0">Based on the 15-day forecast, then the 3-year average for each date. Assumes ordering at your ${state.settings.safetyPct}% safety floor, refilling to ${fillTarget()}%, at ${cur}${o.price.toFixed(3)} a litre.</div>`;
 }
 
 function renderForecast() {
@@ -1476,57 +1759,56 @@ function renderForecast() {
   if (charts.fc) { charts.fc.destroy(); charts.fc = null; }
   const f = getForecast();
   const msg = !wxCache ? 'Set your location in Settings first.' : 'Needs a few reliable periods of readings in heating weather.';
-  if (!f) { el.textContent = msg; hl.innerHTML = `<div class="hint">${msg}</div>`; return; }
+  if (!f) { el.textContent = msg; hl.innerHTML = emptyMsg(msg); return; }
   const { model } = f, st = state.settings, cap = st.capacity;
   const fmt = d => d ? new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'beyond a year';
-  el.innerHTML = `Use ≈ <strong>${model.base.toFixed(1)} L/day</strong> + <strong>${model.k.toFixed(2)} L per heating degree day</strong>`
-    + ` (from ${model.n} periods${model.r2 != null ? ', r²='+model.r2.toFixed(2) : ''}). Uses the 15-day forecast, then typical weather for each date.<br>`
-    + (f.todayPct != null && f.staleDays >= 1 ? `Estimated level today: <strong>${f.todayPct.toFixed(0)}%</strong> (${Math.round(f.todayL)} L). ` : '')
-    + `Order by <strong>${fmt(f.orderBy)}</strong> · reaches ${st.safetyPct}% by <strong>${fmt(f.refillBy)}</strong> · empty <strong>${fmt(f.emptyDate)}</strong>.`;
+  el.innerHTML = `Your house uses about <strong>${model.base.toFixed(1)} L/day</strong> plus <strong>${model.k.toFixed(2)} L per heating degree day</strong>`
+    + `, worked out from ${model.n} periods of readings. `
+    + (f.todayPct != null && f.staleDays >= 1 ? `The tank should be at about <strong>${f.todayPct.toFixed(0)}%</strong> today. ` : '')
+    + `Order by <strong>${fmt(f.orderBy)}</strong>; it reaches the ${st.safetyPct}% floor on ${fmt(f.refillBy)} and runs empty on ${fmt(f.emptyDate)}. The dashed line is typical weather beyond the forecast.`;
 
   const { textCol, gridCol } = chartColors();
   const pts = f.series.filter((d, i) => i % 2 === 0 || i === f.series.length-1).slice(0, 120);
-  charts.fc = new Chart(canvas, { type:'line', data:{ labels: pts.map(d => d.date), datasets:[
-      { label:'Level', data: pts.map(d => +(Math.max(0, d.L) / cap * 100).toFixed(1)), borderColor:'#185FA5', borderWidth:2, pointRadius:0, tension:0.2,
+  charts.fc = new Chart(canvas, { type:'line', data:{ labels: pts.map(d => fmtDay(d.date)), datasets:[
+      { label:'Level', data: pts.map(d => +(Math.max(0, d.L) / cap * 100).toFixed(1)), borderColor:P().blue, backgroundColor:rgba(P().blue,0.1), fill:'origin', borderWidth:2.5, pointRadius:0, tension:0.2,
         segment:{ borderDash: c => pts[c.p1DataIndex]?.src === 'normal' ? [5,4] : undefined } },
-      { label:'Safety floor', data: pts.map(() => st.safetyPct), borderColor:'rgba(226,75,74,0.7)', borderWidth:1, borderDash:[3,3], pointRadius:0 } ] },
+      { label:'Safety floor', data: pts.map(() => st.safetyPct), borderColor:P().red, borderWidth:1.5, borderDash:[4,4], pointRadius:0 } ] },
     options:{ responsive:true, maintainAspectRatio:false,
       plugins:{ legend:{display:false}, tooltip:{ mode:'index', intersect:false, callbacks:{ label: c => ` ${c.dataset.label}: ${c.parsed.y}%` } } },
-      scales:{ y:{ min:0, max:100, ticks:{color:textCol,font:{size:10},callback:v=>v+'%'}, grid:{color:gridCol} },
-               x:{ ticks:{color:textCol,font:{size:10},maxTicksLimit:8}, grid:{color:gridCol} } } } });
+      scales:{ y:{ min:0, max:100, ticks:{color:textCol,font:{size:11},callback:v=>v+'%'}, grid:{color:gridCol} },
+               x:{ ticks:{color:textCol,font:{size:11},maxTicksLimit:8}, grid:{color:gridCol} } } } });
 
   const seasons = heatLossBySeason();
-  const row = (label, w, sub) => `<div class="row"><div><div style="font-size:13px">${label}</div><div style="font-size:11px;color:var(--t2);font-family:'Courier New',monospace">${sub}</div></div><div style="font-size:15px">${Math.round(w)} W/°C</div></div>`;
-  hl.innerHTML = row('All readings', heatLossW(model.k), `${model.k.toFixed(2)} L/HDD`)
-    + seasons.map(x => row(`Heating season ${x.season}`, x.w, `${x.k.toFixed(2)} L/HDD · ${x.n} periods`)).join('')
-    + `<div class="hint" style="margin-top:8px">Heat the house loses per °C of temperature difference, assuming a ${Math.round(BOILER_EFF*100)}% efficient boiler and ${KWH_PER_KG} kWh/kg. Lower is better: draught-proofing or insulation should show up as a drop from one season to the next.</div>`;
+  const row = (label, w, sub) => listRow(label, sub, `${Math.round(w)} W/°C`);
+  hl.innerHTML = row('All readings', heatLossW(model.k), `${model.k.toFixed(2)} L per HDD`)
+    + seasons.map(x => row(`Heating season ${x.season}`, x.w, `${x.k.toFixed(2)} L per HDD, ${x.n} period${x.n === 1 ? '' : 's'}`)).join('')
+    + `<div class="hint" style="margin:12px 0 0">Heat the house loses per °C of temperature difference, assuming a ${Math.round(BOILER_EFF*100)}% efficient boiler and ${KWH_PER_KG} kWh/kg. Lower is better: draught-proofing or insulation should show up as a drop from one season to the next.</div>`;
 }
 
 function renderIncidents() {
   const el = document.getElementById('incident-list');
   if (!el) return;
-  const mono = "font-family:'Courier New',monospace", st = state.settings;
+  const st = state.settings;
   const list = [...state.incidents].reverse();
   el.innerHTML = !list.length
-    ? '<div style="font-size:13px;color:var(--t2);padding:8px 0;font-family:monospace">No incidents logged.</div>'
-    : list.map(i => `<div class="row" style="align-items:flex-start"><div style="min-width:0">
-        <div><span style="${mono};font-size:13px">${i.date}</span> ${i.code ? `<span class="badge b-danger">${esc(i.code)}</span>` : ''}</div>
-        <div style="font-size:11px;color:var(--t2);margin-top:3px;${mono}">${[i.level != null ? 'tank '+i.level+'%' : null, i.temp != null ? i.temp+'°C' : null].filter(Boolean).join(' · ')}${i.action ? '<br>'+esc(i.action) : ''}</div></div>
-        <button class="btn-del" style="flex-shrink:0;margin-left:12px" onclick="deleteIncident('${i.id}')">Delete</button></div>`).join('');
+    ? emptyMsg('No faults logged.')
+    : list.map(i => listRow(`${fmtDate(i.date)}${i.code ? ` <span class="badge b-danger" style="margin-left:6px">${esc(i.code)}</span>` : ''}`,
+        [[i.level != null ? 'Tank '+i.level+'%' : null, i.temp != null ? i.temp+'°C' : null].filter(Boolean).join(', '), i.action ? esc(i.action) : null].filter(Boolean).join('<br>'),
+        '', '', `<button class="btn-del" onclick="deleteIncident('${i.id}')">Delete</button>`)).join('');
 
   // Do faults cluster at low levels, in the cold, or both?
   const sum = document.getElementById('i-summary');
   const known = state.incidents.filter(i => i.level != null && i.temp != null);
   const low = i => i.level < st.safetyPct, cold = i => i.temp < RISK_TEMP;
-  if (!state.incidents.length) sum.textContent = 'Log incidents to see whether they happen at low tank levels or in cold weather.';
-  else if (!known.length) sum.textContent = 'Add the tank level and temperature to incidents to see a pattern.';
+  if (!state.incidents.length) sum.textContent = 'Log faults to see whether they happen at low tank levels, in cold weather, or both.';
+  else if (!known.length) sum.textContent = 'Add the tank level and temperature to faults to see a pattern.';
   else {
     const n = known.length, nl = known.filter(low).length, nc = known.filter(cold).length, nb = known.filter(i => low(i) && cold(i)).length;
     const verdict = nb === n ? 'Every one happened with a low tank in cold weather: keep the tank above the safety floor in winter.'
       : nl === n ? 'All happened with a low tank, whatever the weather.'
       : nc === n ? 'All happened in cold weather, including with a fuller tank, so the boiler or supply line may be worth checking.'
       : n < 3 ? 'Too few incidents for a clear pattern yet.' : 'No single cause stands out yet.';
-    sum.innerHTML = `${n} incident${n>1?'s':''} with level and temperature: <strong>${nl}</strong> below ${st.safetyPct}% tank, <strong>${nc}</strong> below ${RISK_TEMP}°C, <strong>${nb}</strong> both. ${verdict}`;
+    sum.innerHTML = `Of ${n} fault${n>1?'s':''} with level and temperature, <strong>${nl}</strong> below ${st.safetyPct}% tank, <strong>${nc}</strong> below ${RISK_TEMP}°C, <strong>${nb}</strong> both. ${verdict}`;
   }
 
   const canvas = document.getElementById('incChart');
@@ -1535,26 +1817,25 @@ function renderIncidents() {
   const { textCol, gridCol } = chartColors();
   const temps = known.map(i => i.temp), xMin = Math.min(-5, ...temps) - 1, xMax = Math.max(20, ...temps) + 1;
   charts.inc = new Chart(canvas, { type:'scatter', data:{ datasets:[
-      { label:'Incident', data: known.map(i => ({ x:i.temp, y:i.level, i })), backgroundColor:'rgba(226,75,74,0.7)', borderColor:'#A32D2D', pointRadius:7 },
-      { type:'line', label:'Safety floor', data:[{x:xMin,y:st.safetyPct},{x:xMax,y:st.safetyPct}], borderColor:'rgba(186,117,23,0.7)', borderDash:[4,3], borderWidth:1, pointRadius:0 },
-      { type:'line', label:'Cold', data:[{x:RISK_TEMP,y:0},{x:RISK_TEMP,y:100}], borderColor:'rgba(24,95,165,0.6)', borderDash:[4,3], borderWidth:1, pointRadius:0 } ] },
+      { label:'Incident', data: known.map(i => ({ x:i.temp, y:i.level, i })), backgroundColor:rgba(P().red,0.7), borderColor:P().red, pointRadius:7 },
+      { type:'line', label:'Safety floor', data:[{x:xMin,y:st.safetyPct},{x:xMax,y:st.safetyPct}], borderColor:P().amber, borderDash:[4,3], borderWidth:1, pointRadius:0 },
+      { type:'line', label:'Cold', data:[{x:RISK_TEMP,y:0},{x:RISK_TEMP,y:100}], borderColor:P().blue, borderDash:[4,3], borderWidth:1, pointRadius:0 } ] },
     options:{ responsive:true, maintainAspectRatio:false,
       plugins:{ legend:{display:false}, tooltip:{ filter: c => c.dataset.label==='Incident',
         callbacks:{ label: c => [`${c.raw.i.date} ${c.raw.i.code}`, `Tank ${c.parsed.y}% · ${c.parsed.x}°C`] } } },
-      scales:{ x:{ min:xMin, max:xMax, title:{display:true,text:'Outside temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} },
-               y:{ min:0, max:100, title:{display:true,text:'Tank level (%)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:10}}, grid:{color:gridCol} } } } });
+      scales:{ x:{ min:xMin, max:xMax, title:{display:true,text:'Outside temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+               y:{ min:0, max:100, title:{display:true,text:'Tank level (%)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} } } } });
 }
 
 function renderHistory() {
   const el = document.getElementById('history-list');
   const readings = [...state.readings].reverse();
-  if (!readings.length) { el.innerHTML = '<div style="font-size:13px;color:var(--t2);padding:8px 0;font-family:monospace">No readings yet.</div>'; return; }
+  if (!readings.length) { el.innerHTML = emptyMsg('No readings yet. Use the + button to log one.'); return; }
   el.innerHTML = readings.map(r => {
-    const L   = Math.round(r.level / 100 * state.settings.capacity);
-    const wx  = wxCache ? wxForPeriod(r.date, r.date) : null;
-    const wxStr = wx ? ` · ${wx.avgTemp.toFixed(1)}°C · ${wx.avgHDD.toFixed(1)} HDD` : '';
-    return `<div class="row"><div><span style="font-family:'Courier New',monospace;font-size:13px">${r.date}</span>${r.note?`<span style="font-size:11px;color:var(--t2);margin-left:6px">${esc(r.note)}</span>`:''}</div>
-    <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--t2);font-family:'Courier New',monospace">${r.level}% · ${L} L${wxStr}</span><button class="btn-del" onclick="deleteReading('${r.id}')">Delete</button></div></div>`;
+    const L  = Math.round(r.level / 100 * state.settings.capacity);
+    const wx = wxCache ? wxForPeriod(r.date, r.date) : null;
+    const sub = [r.note ? esc(r.note) : null, wx ? `${wx.avgTemp.toFixed(1)}°C, ${wx.avgHDD.toFixed(1)} HDD` : null].filter(Boolean).join('<br>');
+    return listRow(fmtDate(r.date), sub, `${r.level}%`, `${L} L`, `<button class="btn-del" onclick="deleteReading('${r.id}')">Delete</button>`);
   }).join('');
 }
 
