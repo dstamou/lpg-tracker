@@ -316,6 +316,11 @@ button{font:inherit;color:inherit}
         <div class="split"><div id="use-split" class="hint"></div></div>
       </div>
 
+      <div class="panel" id="pr-card">
+        <div class="panel-head"><h2>Heating system pressure</h2><span id="pr-badge"></span></div>
+        <div id="pr-body"></div>
+      </div>
+
       <div class="panel">
         <div class="panel-head"><h2>Use and temperature</h2></div>
         <div class="legend" id="main-legend">
@@ -435,7 +440,7 @@ button{font:inherit;color:inherit}
         <div class="form-grid">
           <div class="field"><label for="i-date">Date</label><input type="date" id="i-date" onchange="prefillIncident()"></div>
           <div class="field"><label for="i-code">Error code</label><input type="text" id="i-code" list="i-codes" placeholder="e.g. F.28">
-            <datalist id="i-codes"><option value="F.28">Ignition failure</option><option value="F.29">Flame lost</option><option value="Other"></option></datalist></div>
+            <datalist id="i-codes"><option value="F.22">Low water pressure</option><option value="F.28">Ignition failure</option><option value="F.29">Flame lost</option><option value="Other"></option></datalist></div>
           <div class="field"><label for="i-level">Tank level (%)</label><input type="number" inputmode="decimal" id="i-level" min="0" max="100"></div>
           <div class="field"><label for="i-temp">Outside low (°C)</label><input type="number" inputmode="decimal" id="i-temp" step="0.1"></div>
           <div class="field full"><label for="i-action">What was done</label><input type="text" id="i-action" placeholder="e.g. Reset boiler, ordered a delivery"></div>
@@ -451,6 +456,38 @@ button{font:inherit;color:inherit}
       <div class="panel">
         <h2>All faults</h2>
         <div id="incident-list"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Log system pressure</h2>
+        <p class="lede">Read the pressure gauge on the boiler. Readings taken cold, before the heating comes on, give the clearest trend. When you top up, tick the box and enter the pressure before and after.</p>
+        <div class="form-grid">
+          <div class="field"><label for="p-date">Date</label><input type="date" id="p-date"></div>
+          <div class="field"><label for="p-bar" id="p-bar-label">Pressure (bar)</label><input type="number" inputmode="decimal" id="p-bar" min="0" max="6" step="0.05" placeholder="e.g. 1.6"></div>
+          <div class="field"><label for="p-hot">System was</label>
+            <select id="p-hot"><option value="cold">Cold</option><option value="hot">Hot (heating running)</option></select></div>
+          <div class="field" id="p-after-field" style="display:none"><label for="p-after">Topped up to (bar)</label><input type="number" inputmode="decimal" id="p-after" min="0" max="6" step="0.05" placeholder="e.g. 1.8"></div>
+          <div class="field full"><label for="p-note">Note (optional)</label><input type="text" id="p-note"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="p-refill" onchange="togglePressureRefill()"> I topped up the system</label>
+        <button class="btn" onclick="logPressure()">Save pressure</button>
+        <div class="msg" id="p-msg"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Pressure trend</h2><span id="p-badge"></span></div>
+        <div id="p-summary"></div>
+        <div class="legend">
+          <span><span class="lsq" style="background:var(--blue)"></span>Cold reading</span>
+          <span><span class="lsq" style="background:color-mix(in srgb,var(--blue) 30%,transparent)"></span>Hot reading</span>
+          <span><span class="lsq" style="background:var(--green)"></span>Top-up</span>
+          <span><span class="lsq" style="background:var(--amber)"></span>Top-up level</span>
+        </div>
+        <div class="chart chart-tall"><canvas id="pChart"></canvas></div>
+        <div id="p-stretches" style="margin-top:12px"></div>
+      </div>
+      <div class="panel">
+        <h2>All pressure entries</h2>
+        <div id="pressure-list"></div>
       </div>
     </section>
 
@@ -490,6 +527,15 @@ button{font:inherit;color:inherit}
           <div class="field"><label for="s-baseline">Baseline L/day</label><input type="number" inputmode="decimal" id="s-baseline" step="0.1" placeholder="Auto"></div>
         </div>
         <div class="hint" style="margin:12px 0 0">Baseline is gas for hot water and cooking; anything above it counts as heating. Leave it blank to measure it from warm-weather periods (3 L/day until there are some).</div>
+      </div>
+      <div class="panel">
+        <h2>Heating system pressure</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field"><label for="s-ptarget">Target (bar)</label><input type="number" inputmode="decimal" id="s-ptarget" step="0.05" placeholder="1.8"></div>
+          <div class="field"><label for="s-pmin">Top up at (bar)</label><input type="number" inputmode="decimal" id="s-pmin" step="0.05" placeholder="1.2"></div>
+          <div class="field"><label for="s-pmax">Too high above (bar)</label><input type="number" inputmode="decimal" id="s-pmax" step="0.05" placeholder="2.5"></div>
+        </div>
+        <div class="hint" style="margin:12px 0 0">Check your boiler's manual for its recommended range. The safety valve usually opens at 3 bar.</div>
       </div>
       <div class="panel">
         <h2>Location for weather</h2>
@@ -536,13 +582,14 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON);
 const DEFAULT_SETTINGS = () => ({
   capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null,
   alertMode:'auto', leadDays:7, safetyPct:25, winterPct:35, shoulderPct:30, summerPct:20,
-  gaugeErr:5, baselineLpd:null
+  gaugeErr:5, baselineLpd:null,
+  pressureTarget:1.8, pressureMin:1.2, pressureMax:2.5
 });
 const DEFAULT_SG = 0.51;   // propane, kg/L, used until a delivery gives the real gravity
 const MAX_FILL   = 85;    // % — tanks should not be filled above this
 const RISK_TEMP = 5; // °C: below this, a low tank may not vaporise enough gas for the boiler
 
-let state = { settings: DEFAULT_SETTINGS(), readings: [], deliveries: [], incidents: [] };
+let state = { settings: DEFAULT_SETTINGS(), readings: [], deliveries: [], incidents: [], pressure: [] };
 let charts = {};
 let wxCache = null;
 
@@ -589,7 +636,7 @@ async function handleSignedIn(user) {
 function handleSignedOut() {
   document.getElementById('auth-screen').style.display = '';
   document.querySelector('.app').style.display = 'none';
-  state = { settings: DEFAULT_SETTINGS(), readings:[], deliveries:[], incidents:[] };
+  state = { settings: DEFAULT_SETTINGS(), readings:[], deliveries:[], incidents:[], pressure:[] };
   wxCache = null;
   setAuthMsg('', '');
 }
@@ -607,7 +654,8 @@ async function loadFromSupabase(uid) {
       alertMode: sData.alert_mode || 'auto', leadDays: +(sData.lead_days ?? 7),
       safetyPct: +(sData.safety_pct ?? 25), winterPct: +(sData.winter_pct ?? 35),
       shoulderPct: +(sData.shoulder_pct ?? 30), summerPct: +(sData.summer_pct ?? 20),
-      gaugeErr: +(sData.gauge_err ?? 5), baselineLpd: sData.baseline_lpd != null ? +sData.baseline_lpd : null
+      gaugeErr: +(sData.gauge_err ?? 5), baselineLpd: sData.baseline_lpd != null ? +sData.baseline_lpd : null,
+      pressureTarget: +(sData.pressure_target ?? 1.8), pressureMin: +(sData.pressure_min ?? 1.2), pressureMax: +(sData.pressure_max ?? 2.5)
     };
   }
 
@@ -631,7 +679,12 @@ async function loadFromSupabase(uid) {
     .from('incidents').select('*').eq('user_id', uid).order('date', { ascending: true });
   if (iData) state.incidents = iData.map(mapIncident);
 
+  const { data: pData } = await supabase
+    .from('pressure_logs').select('*').eq('user_id', uid).order('date', { ascending: true }).order('created_at', { ascending: true });
+  if (pData) state.pressure = pData.map(mapPressure);
+
   hydrateSettingsForm();
+  document.getElementById('p-date').value = new Date().toISOString().split('T')[0];
   document.getElementById('d-date').value = new Date().toISOString().split('T')[0];
   document.getElementById('i-date').value = new Date().toISOString().split('T')[0];
   document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
@@ -656,6 +709,9 @@ function hydrateSettingsForm() {
   document.getElementById('s-summer').value   = state.settings.summerPct;
   document.getElementById('s-gauge').value    = state.settings.gaugeErr;
   document.getElementById('s-baseline').value = state.settings.baselineLpd ?? '';
+  document.getElementById('s-ptarget').value  = state.settings.pressureTarget;
+  document.getElementById('s-pmin').value     = state.settings.pressureMin;
+  document.getElementById('s-pmax').value     = state.settings.pressureMax;
   toggleAlertFields();
 }
 
@@ -719,7 +775,7 @@ window.switchTab = function(name) {
   if (name==='history')   renderHistory();
   if (name==='weather')   { renderCorrChart(); renderWxPeriods(); renderForecast(); }
   if (name==='deliveries') renderDeliveries();
-  if (name==='boiler')    { prefillIncident(); renderIncidents(); }
+  if (name==='boiler')    { prefillIncident(); renderIncidents(); renderPressure(); }
 };
 
 // ── DATA MUTATIONS ───────────────────────────────────────────────────
@@ -891,6 +947,48 @@ window.deleteIncident = async function(id) {
   renderIncidents();
 };
 
+function mapPressure(r) {
+  return { id:r.id, date:r.date, bar:+r.bar, refilledTo:numOrNull(r.refilled_to), hot:!!r.system_hot, note:r.note || '' };
+}
+
+window.togglePressureRefill = function() {
+  const on = document.getElementById('p-refill').checked;
+  document.getElementById('p-after-field').style.display = on ? '' : 'none';
+  document.getElementById('p-bar-label').textContent = on ? 'Pressure before top-up (bar)' : 'Pressure (bar)';
+  if (on && !document.getElementById('p-after').value) document.getElementById('p-after').value = state.settings.pressureTarget;
+};
+
+window.logPressure = async function() {
+  const v = id => { const x = parseFloat(document.getElementById(id).value); return isNaN(x) ? null : x; };
+  const date = document.getElementById('p-date').value, bar = v('p-bar');
+  const refill = document.getElementById('p-refill').checked, after = refill ? v('p-after') : null;
+  const hot = document.getElementById('p-hot').value === 'hot', note = document.getElementById('p-note').value.trim();
+  const msg = document.getElementById('p-msg');
+  const bad = t => { msg.style.color = 'var(--red-ink)'; msg.textContent = t; };
+  if (!date || bar == null || bar < 0 || bar > 6) return bad('Please enter a date and a pressure between 0 and 6 bar.');
+  if (refill && (after == null || after < 0 || after > 6)) return bad('Please enter the pressure you topped up to (0–6 bar).');
+  if (refill && after <= bar) return bad('The topped-up pressure should be higher than the pressure before.');
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('pressure_logs').insert({
+    user_id: uid, date, bar, refilled_to: after, system_hot: hot, note: note || null
+  }).select().single();
+  if (error) return bad(error.message);
+  state.pressure.push(mapPressure(data));
+  state.pressure.sort((a, b) => a.date.localeCompare(b.date)); // stable: same-day entries keep entry order
+  ['p-bar','p-after','p-note'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('p-refill').checked = false; togglePressureRefill();
+  msg.style.color = 'var(--green-ink)'; msg.textContent = refill ? 'Top-up saved!' : 'Pressure saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  renderPressure(); renderPressureCard(); renderIncidents();
+};
+
+window.deletePressure = async function(id) {
+  if (!confirm('Delete this pressure entry?')) return;
+  await supabase.from('pressure_logs').delete().eq('id', id);
+  state.pressure = state.pressure.filter(p => p.id !== id);
+  renderPressure(); renderPressureCard(); renderIncidents();
+};
+
 window.deleteReading = async function(id) {
   await supabase.from('readings').delete().eq('id', id);
   state.readings = state.readings.filter(r => r.id !== id);
@@ -898,6 +996,13 @@ window.deleteReading = async function(id) {
 };
 
 window.saveSettings = async function() {
+  const m = document.getElementById('s-msg');
+  const pnum = (id, def) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? def : v; };
+  const pTarget = pnum('s-ptarget', 1.8), pMin = pnum('s-pmin', 1.2), pMax = pnum('s-pmax', 2.5);
+  if (!(pMin < pTarget && pTarget < pMax)) {
+    m.style.color = 'var(--red-ink)'; m.textContent = 'Pressure levels must go top-up level < target < too high.'; return;
+  }
+  state.settings.pressureTarget = pTarget; state.settings.pressureMin = pMin; state.settings.pressureMax = pMax;
   state.settings.capacity = parseFloat(document.getElementById('s-cap').value)   || 1000;
   state.settings.price    = parseFloat(document.getElementById('s-price').value)  || 0.627;
   state.settings.alertPct = parseFloat(document.getElementById('s-alert').value)  || 25;
@@ -914,7 +1019,7 @@ window.saveSettings = async function() {
   const city = document.getElementById('s-city').value.trim();
   if (city && city !== state.settings.city) { state.settings.city = city; geocodeCity(city); }
   const uid = (await supabase.auth.getUser()).data.user.id;
-  await supabase.from('user_settings').upsert({
+  const { error } = await supabase.from('user_settings').upsert({
     user_id:    uid,
     capacity:   state.settings.capacity,
     price:      state.settings.price,
@@ -927,6 +1032,9 @@ window.saveSettings = async function() {
     summer_pct: state.settings.summerPct,
     gauge_err:  state.settings.gaugeErr,
     baseline_lpd: state.settings.baselineLpd,
+    pressure_target: state.settings.pressureTarget,
+    pressure_min: state.settings.pressureMin,
+    pressure_max: state.settings.pressureMax,
     currency:   state.settings.currency,
     city:       state.settings.city,
     lat:        state.settings.lat,
@@ -934,7 +1042,7 @@ window.saveSettings = async function() {
     updated_at: new Date().toISOString()
   }, { onConflict: 'user_id' });
   render();
-  const m = document.getElementById('s-msg');
+  if (error) { m.style.color = 'var(--red-ink)'; m.textContent = 'Could not save settings: ' + error.message; return; }
   m.style.color = 'var(--green-ink)'; m.textContent = 'Settings saved!';
   setTimeout(() => m.textContent = '', 2500);
 };
@@ -1448,6 +1556,7 @@ function renderGauge(pct, floorPct, orderPct) {
 }
 
 function render() {
+  renderPressureCard();
   const s = getStats();
   const st = state.settings, cur = st.currency;
   const latest = state.readings[state.readings.length-1];
@@ -1792,9 +1901,14 @@ function renderIncidents() {
   const list = [...state.incidents].reverse();
   el.innerHTML = !list.length
     ? emptyMsg('No faults logged.')
-    : list.map(i => listRow(`${fmtDate(i.date)}${i.code ? ` <span class="badge b-danger" style="margin-left:6px">${esc(i.code)}</span>` : ''}`,
-        [[i.level != null ? 'Tank '+i.level+'%' : null, i.temp != null ? i.temp+'°C' : null].filter(Boolean).join(', '), i.action ? esc(i.action) : null].filter(Boolean).join('<br>'),
-        '', '', `<button class="btn-del" onclick="deleteIncident('${i.id}')">Delete</button>`)).join('');
+    : list.map(i => {
+        const n = pressureNear(i.date);
+        const when = !n ? '' : n.d < 0.5 ? ', same day' : `, ${Math.round(n.d)} day${Math.round(n.d) === 1 ? '' : 's'} ${n.off < 0 ? 'before' : 'after'}`;
+        const pr = n ? `<span class="${n.p.bar <= st.pressureMin ? 'warn-text' : ''}">Pressure ${fmtBar(n.p.bar)}${when}</span>` : null;
+        return listRow(`${fmtDate(i.date)}${i.code ? ` <span class="badge b-danger" style="margin-left:6px">${esc(i.code)}</span>` : ''}`,
+          [[i.level != null ? 'Tank '+i.level+'%' : null, i.temp != null ? i.temp+'°C' : null].filter(Boolean).join(', '), pr, i.action ? esc(i.action) : null].filter(Boolean).join('<br>'),
+          '', '', `<button class="btn-del" onclick="deleteIncident('${i.id}')">Delete</button>`);
+      }).join('');
 
   // Do faults cluster at low levels, in the cold, or both?
   const sum = document.getElementById('i-summary');
@@ -1809,6 +1923,11 @@ function renderIncidents() {
       : nc === n ? 'All happened in cold weather, including with a fuller tank, so the boiler or supply line may be worth checking.'
       : n < 3 ? 'Too few incidents for a clear pattern yet.' : 'No single cause stands out yet.';
     sum.innerHTML = `Of ${n} fault${n>1?'s':''} with level and temperature, <strong>${nl}</strong> below ${st.safetyPct}% tank, <strong>${nc}</strong> below ${RISK_TEMP}°C, <strong>${nb}</strong> both. ${verdict}`;
+  }
+  const withP = state.incidents.map(i => pressureNear(i.date)).filter(Boolean);
+  if (withP.length) {
+    const lowP = withP.filter(n => n.p.bar <= st.pressureMin).length;
+    sum.innerHTML += ` Of ${withP.length} fault${withP.length > 1 ? 's' : ''} with a pressure reading within a week, <strong>${lowP}</strong> ${lowP === 1 ? 'was' : 'were'} at or below the ${fmtBar(st.pressureMin)} top-up level.`;
   }
 
   const canvas = document.getElementById('incChart');
@@ -1825,6 +1944,231 @@ function renderIncidents() {
         callbacks:{ label: c => [`${c.raw.i.date} ${c.raw.i.code}`, `Tank ${c.parsed.y}% · ${c.parsed.x}°C`] } } },
       scales:{ x:{ min:xMin, max:xMax, title:{display:true,text:'Outside temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
                y:{ min:0, max:100, title:{display:true,text:'Tank level (%)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} } } } });
+}
+
+// ── HEATING SYSTEM PRESSURE ──────────────────────────────────────────
+
+const dayNum = d => Date.parse(d + 'T00:00:00Z') / 86400000;
+const dayStr = n => new Date(Math.round(n) * 86400000).toISOString().slice(0, 10);
+const avgOf  = a => a.reduce((s, v) => s + v, 0) / a.length;
+const pToday = () => new Date().toISOString().slice(0, 10);
+const fmtBar = b => b.toFixed(2).replace(/0$/, '') + ' bar';
+const perWeek = r => (r * 7).toFixed(2) + ' bar/week';
+const MIN_RATE = 0.005 / 7; // bar/day: below about 0.005 bar a week counts as no measurable loss
+
+// Loss in bar/day: a least-squares line through the cold readings. Hot readings run
+// higher and would hide the loss, so they are left out. Needs 2 cold readings 3+ days apart.
+function lossRate(pts) {
+  const cold = pts.filter(p => !p.hot);
+  if (cold.length < 2) return { rate: null, cold };
+  const xs = cold.map(p => dayNum(p.date)), ys = cold.map(p => p.bar);
+  if (Math.max(...xs) - Math.min(...xs) < 3) return { rate: null, cold };
+  const mx = avgOf(xs), my = avgOf(ys);
+  const sxx = xs.reduce((t, x) => t + (x - mx) ** 2, 0);
+  const sxy = xs.reduce((t, x, i) => t + (x - mx) * (ys[i] - my), 0);
+  return { rate: -sxy / sxx, cold };
+}
+
+// The log split into stretches between top-ups. Each starts at the pressure topped up to
+// (or at the first entry) and ends at the pressure read just before the next top-up.
+function pressureStretches() {
+  const out = [];
+  let cur = null;
+  for (const p of state.pressure) {
+    cur ||= { pts: [] };
+    cur.pts.push({ date: p.date, bar: p.bar, hot: p.hot });
+    if (p.refilledTo != null) {
+      out.push(cur);
+      cur = { pts: [{ date: p.date, bar: p.refilledTo, hot: p.hot }] };
+    }
+  }
+  if (cur) { cur.open = true; out.push(cur); }
+  return out.map(s => ({ ...s, start: s.pts[0].date, end: s.pts[s.pts.length - 1].date, ...lossRate(s.pts) }));
+}
+
+function pressureAnalysis() {
+  const logs = state.pressure;
+  if (!logs.length) return null;
+  const st = state.settings;
+  const stretches = pressureStretches();
+  const open = stretches[stretches.length - 1];
+  const last = logs[logs.length - 1];
+  const latest = { date: last.date, bar: last.refilledTo ?? last.bar, hot: last.hot, topUp: last.refilledTo != null };
+  const topUps = logs.filter(p => p.refilledTo != null);
+  const gaps = topUps.slice(1).map((p, i) => dayDiff(topUps[i].date, p.date));
+  const rated = stretches.filter(s => s.rate != null);
+
+  // Current loss: this stretch's own rate, else the median of the last three stretches.
+  let rate = open.rate, rateFrom = 'since the last top-up';
+  if (rate == null && rated.length) {
+    const r = rated.slice(-3).map(s => s.rate).sort((a, b) => a - b);
+    rate = r[Math.floor(r.length / 2)];
+    rateFrom = rated.length > 1 ? 'typical of recent stretches' : 'from the previous stretch';
+  }
+
+  // Next top-up: from the latest cold reading, down to the top-up level at that rate.
+  const ref = [...open.pts].reverse().find(p => !p.hot) || open.pts[open.pts.length - 1];
+  let next = null;
+  if (ref.bar <= st.pressureMin) next = { date: ref.date, now: true };
+  else if (rate != null && rate >= MIN_RATE) next = { date: addDays(ref.date, Math.round((ref.bar - st.pressureMin) / rate)), from: ref };
+
+  // Trend: the latest stretch with a rate against up to three before it.
+  let trend = null;
+  if (rated.length >= 2) {
+    const lastR = rated[rated.length - 1].rate, prior = avgOf(rated.slice(-4, -1).map(s => s.rate));
+    const change = prior >= MIN_RATE ? (lastR - prior) / prior : null;
+    const dir = change == null ? (lastR >= MIN_RATE ? 'worse' : 'steady') : change > 0.25 ? 'worse' : change < -0.25 ? 'better' : 'steady';
+    trend = { last: lastR, prior, dir };
+  }
+  return { latest, stretches, rated, rate, rateFrom, next, trend, topUps, gaps,
+           lastTopUp: topUps[topUps.length - 1] || null, avgGap: gaps.length ? avgOf(gaps) : null };
+}
+
+function pressureStatus(a) {
+  const st = state.settings, b = a.latest.bar;
+  if (b >= st.pressureMax) return a.latest.hot ? { cls: 'warn', text: 'High while hot' } : { cls: 'danger', text: 'Too high' };
+  if (b <= st.pressureMin || a.next?.now) return { cls: 'danger', text: 'Top up now' };
+  if (b <= st.pressureMin + 0.2 || (a.next && dayDiff(pToday(), a.next.date) <= 7)) return { cls: 'warn', text: 'Top up soon' };
+  return { cls: 'ok', text: 'Pressure fine' };
+}
+
+function pressureTrendText(t) {
+  if (t.dir === 'worse') return `<strong style="color:var(--red-ink)">Losing faster:</strong> ${perWeek(t.last)} in the latest stretch, against ${perWeek(t.prior)} before. The leak may be getting worse.`;
+  if (t.dir === 'better') return `<strong style="color:var(--green-ink)">Losing slower:</strong> ${perWeek(t.last)} in the latest stretch, against ${perWeek(t.prior)} before.`;
+  return `<strong>Steady:</strong> ${perWeek(t.last)} in the latest stretch, about the same as before (${perWeek(t.prior)}).`;
+}
+
+function pressureFigsHtml(a) {
+  const st = state.settings, today = pToday(), lt = a.latest, up = a.lastTopUp;
+  const fig = (label, value, sub) => `<div class="fig"><div class="fig-label">${label}</div><div class="fig-value">${value}</div><div class="fig-sub">${sub}</div></div>`;
+  let nextVal = '—', nextSub = a.rate != null ? 'No measurable loss' : 'Needs 2 cold readings 3+ days apart';
+  if (a.next?.now) { nextVal = 'Now'; nextSub = `At or below ${fmtBar(st.pressureMin)}`; }
+  else if (a.next) {
+    const overdue = a.next.date < today;
+    nextVal = overdue ? 'Overdue' : fmtDay(a.next.date);
+    nextSub = `${overdue ? 'Expected ' + fmtDay(a.next.date) + ', ' : ''}losing ${perWeek(a.rate)}`;
+  }
+  return `<div class="figs">`
+    + fig('Latest', fmtBar(lt.bar), `${lt.topUp ? 'after top-up, ' : ''}${lt.hot ? 'hot' : 'cold'}, ${fmtDay(lt.date)}`)
+    + fig('Since top-up', up ? Math.round(dayDiff(up.date, today)) + ' days' : '—', up ? `to ${fmtBar(up.refilledTo)} on ${fmtDay(up.date)}` : 'No top-ups logged')
+    + fig('Next top-up', nextVal, nextSub)
+    + `</div>`;
+}
+
+function renderPressureCard() {
+  const body = document.getElementById('pr-body');
+  if (!body) return;
+  const badge = document.getElementById('pr-badge'), a = pressureAnalysis();
+  if (!a) {
+    badge.innerHTML = '';
+    body.innerHTML = `<div class="hint" style="margin:0">Log the boiler's water pressure on the <a href="#" style="color:var(--blue)" onclick="switchTab('boiler');return false">Boiler log</a> page to track water loss and top-ups.</div>`;
+    return;
+  }
+  const s = pressureStatus(a);
+  badge.innerHTML = `<span class="badge b-${s.cls}">${s.text}</span>`;
+  body.innerHTML = pressureFigsHtml(a) + (a.trend ? `<div class="hint" style="margin:0">${pressureTrendText(a.trend)}</div>` : '');
+}
+
+function renderPressure() {
+  const sumEl = document.getElementById('p-summary');
+  if (!sumEl) return;
+  const st = state.settings, a = pressureAnalysis();
+  const listEl = document.getElementById('pressure-list'), strEl = document.getElementById('p-stretches');
+  const badge = document.getElementById('p-badge');
+  if (charts.pres) { charts.pres.destroy(); charts.pres = null; }
+  if (!a) {
+    badge.innerHTML = ''; strEl.innerHTML = '';
+    sumEl.innerHTML = `<div class="hint">Log a reading every few days, ideally cold, and every top-up. The loss rate and next top-up date appear once there are two cold readings at least 3 days apart.</div>`;
+    listEl.innerHTML = emptyMsg('No pressure entries yet.');
+    return;
+  }
+  const s = pressureStatus(a);
+  badge.innerHTML = `<span class="badge b-${s.cls}">${s.text}</span>`;
+  const notes = [];
+  if (a.trend) notes.push(pressureTrendText(a.trend));
+  else if (a.rate != null) notes.push(`Losing <strong>${perWeek(a.rate)}</strong>, ${a.rateFrom}. Log a few more stretches between top-ups to see whether that is changing.`);
+  if (a.avgGap != null) notes.push(`On average <strong>${Math.round(a.avgGap)} days</strong> between top-ups over ${a.topUps.length} top-ups.`);
+  if (a.latest.hot && a.latest.bar >= st.pressureMax) notes.push(`The latest reading was taken hot. Check it again cold before letting water out.`);
+  sumEl.innerHTML = pressureFigsHtml(a) + (notes.length ? `<div class="hint">${notes.join(' ')}</div>` : '');
+
+  // Loss rate for each stretch between top-ups.
+  const shown = a.stretches.filter(x => x.rate != null || !x.open);
+  strEl.innerHTML = a.topUps.length && shown.length
+    ? `<div class="kd-label" style="margin-bottom:2px">Loss between top-ups</div>` + [...shown].reverse().map(x => listRow(
+        `${fmtDay(x.start)} → ${x.open ? 'now' : fmtDay(x.end)}`,
+        `${Math.round(dayDiff(x.start, x.end))} days, ${x.cold.length} cold reading${x.cold.length === 1 ? '' : 's'}`,
+        x.rate != null ? perWeek(x.rate) : '—', x.open ? 'current' : (x.rate == null ? 'too few cold readings' : ''))).join('')
+    : '';
+
+  listEl.innerHTML = [...state.pressure].reverse().map(p => {
+    const low = p.bar <= st.pressureMin, high = !p.hot && (p.refilledTo ?? p.bar) >= st.pressureMax;
+    const val = p.refilledTo != null ? `${p.bar.toFixed(2)} → ${fmtBar(p.refilledTo)}` : fmtBar(p.bar);
+    return listRow(`${fmtDate(p.date)}${p.refilledTo != null ? '<span class="badge b-ok" style="margin-left:6px">Top-up</span>' : ''}`,
+      p.note ? esc(p.note) : '',
+      `<span class="${low || high ? 'bad-text' : ''}">${val}</span>`, p.hot ? 'hot' : 'cold',
+      `<button class="btn-del" onclick="deletePressure('${p.id}')">Delete</button>`);
+  }).join('');
+
+  renderPressureChart(a);
+}
+
+// Sawtooth of pressure over time: each top-up is a vertical jump at its date.
+function renderPressureChart(a) {
+  const canvas = document.getElementById('pChart');
+  const st = state.settings, pal = P(), { textCol, gridCol } = chartColors();
+  const pts = [];
+  state.pressure.forEach(p => {
+    pts.push({ x: dayNum(p.date), y: p.bar, p, kind: p.refilledTo != null ? 'before' : 'reading' });
+    if (p.refilledTo != null) pts.push({ x: dayNum(p.date), y: p.refilledTo, p, kind: 'after' });
+  });
+  const ups = pts.filter(q => q.kind === 'after');
+  const today = dayNum(pToday());
+  const xMin = pts[0].x - 1;
+  let xMax = Math.max(pts[pts.length - 1].x, today) + 1;
+  // Dashed projection from the latest cold reading to the expected top-up, if within ~4 months.
+  let proj = null;
+  if (a.next?.from && dayNum(a.next.date) - today <= 120) {
+    proj = [{ x: dayNum(a.next.from.date), y: a.next.from.bar }, { x: dayNum(a.next.date), y: st.pressureMin }];
+    xMax = Math.max(xMax, proj[1].x + 1);
+  }
+  const ys = pts.map(q => q.y);
+  const yMin = Math.max(0, Math.floor((Math.min(st.pressureMin, ...ys) - 0.3) * 10) / 10);
+  const yMax = Math.ceil((Math.max(st.pressureMax, ...ys) + 0.2) * 10) / 10;
+  const flat = (y, extra) => ({ type: 'line', data: [{ x: xMin, y }, { x: xMax, y }], pointRadius: 0, ...extra });
+  const datasets = [
+    { label: 'Pressure', data: pts, borderColor: pal.blue, borderWidth: 2, tension: 0, order: 1,
+      pointRadius: pts.map(q => q.kind === 'after' ? 0 : 4),
+      pointBackgroundColor: pts.map(q => q.p.hot ? rgba(pal.blue, 0.25) : pal.blue),
+      pointBorderColor: pts.map(q => q.p.hot ? rgba(pal.blue, 0.6) : pal.blue) },
+    { type: 'scatter', label: 'Top-up', data: ups, pointStyle: 'triangle', pointRadius: 7, backgroundColor: pal.green, borderColor: pal.green, order: 0 },
+    flat(st.pressureTarget - 0.15, { label: 'Target band', borderWidth: 0, fill: false }),
+    flat(st.pressureTarget + 0.15, { label: 'Target band', borderWidth: 0, fill: '-1', backgroundColor: rgba(pal.green, 0.12) }),
+    flat(st.pressureMin, { label: 'Top-up level', borderColor: pal.amber, borderDash: [4, 3], borderWidth: 1 }),
+    flat(st.pressureMax, { label: 'Too high', borderColor: pal.red, borderDash: [4, 3], borderWidth: 1 })
+  ];
+  if (proj) datasets.push({ label: 'Projection', data: proj, borderColor: pal.faint, borderDash: [2, 4], borderWidth: 1.5, pointRadius: 0 });
+  charts.pres = new Chart(canvas, { type: 'line', data: { datasets },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: {
+        filter: c => c.dataset.label === 'Top-up' || (c.dataset.label === 'Pressure' && c.raw.kind !== 'after'),
+        callbacks: {
+          title: items => items.length ? fmtDate(items[0].raw.p.date) : '',
+          label: c => c.raw.kind === 'after' ? `Topped up to ${fmtBar(c.raw.y)}`
+            : `${fmtBar(c.raw.y)}, ${c.raw.p.hot ? 'hot' : 'cold'}${c.raw.kind === 'before' ? ', before top-up' : ''}`,
+          afterBody: items => items.length && items[0].raw.p.note ? items[0].raw.p.note : '' } } },
+      scales: {
+        x: { type: 'linear', min: xMin, max: xMax, ticks: { color: textCol, font: { size: 11 }, maxTicksLimit: 7, callback: v => fmtDay(dayStr(v)) }, grid: { color: gridCol } },
+        y: { min: yMin, max: yMax, title: { display: true, text: 'bar', color: textCol, font: { size: 11 } }, ticks: { color: textCol, font: { size: 11 }, callback: v => v.toFixed(1) }, grid: { color: gridCol } } } } });
+}
+
+// Pressure logged nearest a date, within a week either side.
+function pressureNear(date) {
+  let best = null;
+  for (const p of state.pressure) {
+    const off = dayDiff(date, p.date), d = Math.abs(off);
+    if (d <= 7 && (!best || d < best.d)) best = { p, d, off };
+  }
+  return best;
 }
 
 function renderHistory() {
