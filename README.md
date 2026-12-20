@@ -75,6 +75,42 @@ All tables use `user_id` to reference `auth.users`, with RLS policies limited to
    It can also be deployed as-is to any static host (GitHub Pages, Netlify, Vercel, Cloudflare Pages…).
 4. Sign up in the app, then open **Settings** and set the tank capacity, gas price and your location (for weather).
 
+### Upgrading an existing install
+
+Run `supabase db push` after pulling. It applies only the migrations your database doesn't have yet. Check first with `supabase db push --dry-run`. Until the latest migration is applied, the new features can't save, and neither can **Settings**, because it writes every settings column.
+
+## Pressure log
+
+Tracks slow water loss from the heating system and when it needs topping up.
+
+### Setup
+
+1. Make sure `20261220120000_pressure_logs.sql` is applied (`supabase db push`). It creates the `pressure_logs` table and adds three columns to `user_settings`.
+2. In **Settings → Heating system pressure**, check the three levels against your boiler's manual:
+
+   | Setting | Default | Used for |
+   | --- | --- | --- |
+   | Target | 1.8 bar | The green band on the chart. It also pre-fills the "Topped up to" field. |
+   | Top up at | 1.2 bar | When a top-up is due, and the line the next-top-up date projects to. |
+   | Too high above | 2.5 bar | Warns when pressure is too high. The safety valve usually opens at 3 bar. |
+
+   The levels must go top-up < target < too high, or Settings won't save.
+
+### Logging
+
+On **Boiler log → Log system pressure**:
+
+- **A reading:** date, pressure, and whether the system was **cold** or **hot**. Read it cold when you can, for example in the morning before the heating starts. Pressure rises by about 0.3–0.5 bar when the system is hot, so hot readings are shown faded and left out of the loss rate.
+- **A top-up:** tick *I topped up the system* and enter the pressure **before** and the pressure you **topped up to**. This saves as one entry, and the chart shows it as a vertical jump.
+
+### How the figures are worked out
+
+- **Loss rate (bar/week):** a straight-line fit through the cold readings in each stretch between top-ups. A stretch needs at least 2 cold readings 3 or more days apart.
+- **Next top-up:** projected from the latest cold reading down to the top-up level, at the current stretch's rate. Until that stretch has enough readings, it uses the median rate of the last three stretches. A loss below about 0.005 bar/week counts as none.
+- **Trend:** the latest stretch's rate against the average of up to three stretches before it. More than 25% faster reads *Losing faster*, more than 25% slower reads *Losing slower*, and anything in between reads *Steady*.
+- **Status:** red (*Top up now*) at or below the top-up level, or at or above the too-high level when read cold. Amber within 0.2 bar of the top-up level or 7 days of the next top-up, or when it reads high while hot. Green otherwise.
+- **Faults:** each fault in the boiler log shows the pressure logged closest to it, within 7 days either side. The fault summary counts how many of those were at or below the top-up level.
+
 ## Assumptions and constants
 
 - Propane density defaults to **0.51 kg/L** until a delivery records the real specific gravity.
