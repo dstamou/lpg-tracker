@@ -2,7 +2,7 @@
 
 A single-page web app for keeping track of a domestic LPG (propane) tank: log gauge readings and deliveries, see how much gas the house uses, and get a weather-based forecast of when the tank needs refilling.
 
-It is one static `index.html`. There's no build step. Data lives in Supabase, and each user's rows are protected by row-level security.
+The app is one static page, `app/index.html`, and the repo root holds a landing page that links to it. There's no build step. Data lives in Supabase, and each user's rows are protected by row-level security.
 
 ## Features
 
@@ -24,7 +24,7 @@ It is one static `index.html`. There's no build step. Data lives in Supabase, an
 
 | Part | Used |
 | --- | --- |
-| Frontend | Plain HTML, CSS and JS (ES modules) in `index.html` |
+| Frontend | Plain HTML, CSS and JS (ES modules) in `app/index.html` |
 | Charts | [Chart.js](https://www.chartjs.org/) 4.4 (CDN) |
 | Auth and DB | [Supabase](https://supabase.com/) (email/password auth, Postgres, RLS) via `@supabase/supabase-js@2` (CDN) |
 | Weather | [Open-Meteo](https://open-meteo.com/): forecast, historical archive and geocoding APIs (no key needed) |
@@ -33,7 +33,9 @@ It is one static `index.html`. There's no build step. Data lives in Supabase, an
 ## Project layout
 
 ```
-index.html                 # the whole app: markup, styles and logic
+index.html                 # landing page (what the site root shows)
+app/
+  index.html               # the whole app: markup, styles and logic
 supabase/
   migrations/              # database schema, applied in order
     20260403101337_init_lpg_tracker.sql     # readings, user_settings, RLS
@@ -46,6 +48,9 @@ supabase/
     assistant/index.ts     # narrow write API for the Telegram assistant
 n8n/
   lpg-telegram-assistant.json  # importable n8n workflow (Telegram bot → Claude → Supabase)
+landing/
+  img/                     # screenshots used by the landing page (light and dark)
+  tools/capture.mjs        # regenerates the screenshots from the real app with sample data
 ```
 
 ## Data model
@@ -65,7 +70,7 @@ All tables use `user_id` to reference `auth.users`, with RLS policies limited to
    supabase link --project-ref <your-project-ref>
    supabase db push
    ```
-2. **Point the app at your project.** In `index.html`, find the `SUPABASE CONFIG` block and set:
+2. **Point the app at your project.** In `app/index.html`, find the `SUPABASE CONFIG` block and set:
    ```js
    const SUPABASE_URL  = 'https://<your-project-ref>.supabase.co';
    const SUPABASE_ANON = '<your-anon-key>';
@@ -74,9 +79,11 @@ All tables use `user_id` to reference `auth.users`, with RLS policies limited to
 3. **Serve the file.** Any static server works:
    ```sh
    python3 -m http.server 8000
-   # open http://localhost:8000
+   # landing page: http://localhost:8000/   app: http://localhost:8000/app/
    ```
    It can also be deployed as-is to any static host (GitHub Pages, Netlify, Vercel, Cloudflare Pages…).
+   With GitHub Pages serving the repo root, the landing page opens at `https://<user>.github.io/<repo>/` and the app at `…/<repo>/app/`.
+   In Supabase → Authentication → URL Configuration, add the app's URL (ending in `/app/`) to the redirect URLs, so sign-up confirmation emails bring people back to the app.
 4. Sign up in the app, then open **Settings** and set the tank capacity, gas price and your location (for weather).
 
 ### Upgrading an existing install
@@ -115,12 +122,24 @@ On **Boiler log → Log system pressure**:
 - **Status:** red (*Top up now*) at or below the top-up level, or at or above the too-high level when read cold. Amber within 0.2 bar of the top-up level or 7 days of the next top-up, or when it reads high while hot. Green otherwise.
 - **Faults:** each fault in the boiler log shows the pressure logged closest to it, within 7 days either side. The fault summary counts how many of those were at or below the top-up level.
 
+## Landing page
+
+The root `index.html` is a static marketing page. Its "Open the app" buttons link to `app/`. Its images are in `landing/img/`.
+
+The screenshots come from the real app, filled with sample data. `landing/tools/capture.mjs` loads `app/index.html` with a stubbed Supabase client and synthetic weather, so it never touches a real database. To regenerate them after a UI change:
+
+```sh
+node landing/tools/capture.mjs   # needs Playwright with Chromium, and Python with Pillow for the WebP step
+```
+
+If the machine can't reach the CDNs, set `VENDOR` to a folder where `chart.js@4.4.1`, `@fontsource/bricolage-grotesque` and `@fontsource/instrument-sans` are installed with npm.
+
 ## Assumptions and constants
 
 - Propane density defaults to **0.51 kg/L** until a delivery records the real specific gravity.
 - Energy content: **12.8 kWh/kg** (net calorific value).
 - Heating degree days use an **18 °C** base.
-- The heat-loss figure assumes a fixed boiler efficiency, set by `BOILER_EFF` in `index.html`.
+- The heat-loss figure assumes a fixed boiler efficiency, set by `BOILER_EFF` in `app/index.html`.
 - Baseline use (hot water and cooking) is estimated from warm periods, or from the use-vs-HDD fit when it's reliable (R² ≥ 0.5). It can be fixed in Settings instead.
 
 ## Telegram assistant (n8n)
