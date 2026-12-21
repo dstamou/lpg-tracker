@@ -42,6 +42,10 @@ supabase/
     20261213120200_consumption_settings.sql # gauge error, fixed baseline use
     20261213120300_incidents.sql            # boiler / incident log
     20261220120000_pressure_logs.sql        # heating system pressure log + settings
+  functions/
+    assistant/index.ts     # narrow write API for the Telegram assistant
+n8n/
+  lpg-telegram-assistant.json  # importable n8n workflow (Telegram bot → Claude → Supabase)
 ```
 
 ## Data model
@@ -118,3 +122,59 @@ On **Boiler log → Log system pressure**:
 - Heating degree days use an **18 °C** base.
 - The heat-loss figure assumes a fixed boiler efficiency, set by `BOILER_EFF` in `index.html`.
 - Baseline use (hot water and cooking) is estimated from warm periods, or from the use-vs-HDD fit when it's reliable (R² ≥ 0.5). It can be fixed in Settings instead.
+
+## Telegram assistant (n8n)
+
+Send a photo or a short message to a Telegram bot, and it logs the reading and replies with what it did. It runs as a workflow on your own n8n server.
+
+| Send | It does |
+| --- | --- |
+| Photo of the tank gauge | Logs a tank reading |
+| Photo of the boiler pressure gauge | Logs a pressure reading (cold, unless the caption says `hot`) |
+| `topped up to 1.8` | Marks today's latest pressure reading as a top-up |
+| Photo of a boiler error, or `F.22, reset the boiler` | Logs a fault |
+| `pressure 1.5`, `tank 45%` | Logs the value without a photo |
+| A question, e.g. `what's my pressure?` | Answers from your recent data |
+| `undo` | Removes the last thing it logged (repeat to go further back, up to 10, within 24 hours) |
+| `help` | Lists the above |
+
+If it isn't sure of a reading (glare, a steep angle, a value far from recent ones), it asks first: reply `yes`, send the right value, or `no`.
+
+### How it fits together
+
+```
+Telegram → n8n → Claude reads the photo and picks the action
+            ↓
+  Supabase Edge Function "assistant" → readings / pressure_logs / incidents → the app
+```
+
+n8n holds no database key or password. It holds a token for the `assistant` Edge Function, which acts for one user only and can only read recent data, add readings, pressure entries and faults, mark or unmark a top-up, and delete entries made in the last 24 hours. The function uses the service-role key that Supabase gives it, which never leaves Supabase.
+
+### Setup
+
+1. **Create the bot.** In Telegram, message @BotFather, send `/newbot` and keep the token. Message @userinfobot to get your own chat id.
+2. **Deploy the Edge Function.** Find your user id under Supabase → Authentication → Users. Then:
+   ```sh
+   openssl rand -hex 32             # the assistant token: keep it, n8n needs it in step 4
+   supabase secrets set ASSISTANT_TOKEN=<that token> ASSISTANT_USER_ID=<your user id>
+   supabase functions deploy assistant --no-verify-jwt
+   ```
+   Supabase shows only a hash of a stored secret, so keep the token somewhere safe, such as a password manager. `--no-verify-jwt` is needed because the function checks its own token instead of a Supabase login.
+3. **Get an Anthropic API key** at console.anthropic.com. It's billed separately from any Claude subscription; expect roughly 2–3 cents per photo.
+4. **Add three credentials in n8n.** The names must match, because the workflow refers to them by name:
+
+   | Name | Type | Value |
+   | --- | --- | --- |
+   | `LPG Telegram bot` | Telegram API | the bot token |
+   | `Anthropic API key` | Header Auth | header name `x-api-key`, value: your API key |
+   | `LPG assistant token` | Header Auth | header name `x-assistant-token`, value: the `ASSISTANT_TOKEN` |
+5. **Import the workflow.** In n8n, import `n8n/lpg-telegram-assistant.json`. Open the **Prepare** node and set `ALLOWED_CHAT_ID` (your chat id), `TIMEZONE`, and `FUNCTION_URL` if your Supabase project differs. If n8n shows a credential as missing, pick it on the node.
+6. **Activate the workflow.** Telegram needs n8n on a public HTTPS address to deliver messages. Send `help` to the bot to check it's working.
+
+### Notes
+
+- **Undo history and pending readings** are kept in the workflow's static data, which n8n saves only while the workflow is active. They don't carry over from manual test runs.
+- **Only your chat id gets an answer.** Messages from anyone else are ignored.
+- **Privacy:** photos go to the Anthropic API to be read. n8n also keeps each execution's data, including the photo, according to its execution-saving settings. Turn off saving successful executions, or prune them, if you don't want the photos kept.
+- **Model:** the workflow uses `claude-opus-5-5` at `medium` effort, set in the **Build Claude request** node. If a safety check declines a request, the API retries it on another model (`fallbacks: "default"`).
+- **Entries from Telegram** carry the note `via Telegram` and appear in the app the next time it loads.

@@ -1,0 +1,412 @@
+{
+  "name": "LPG tracker – Telegram assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {
+          "download": true
+        }
+      },
+      "id": "05a8da67-77dc-4a84-bf95-64a3e3e6f94c",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "c530378b-eb92-428e-896d-e91901635932",
+      "credentials": {
+        "telegramApi": {
+          "name": "LPG Telegram bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── Settings: edit these three ───────────────────────────────────────\nconst ALLOWED_CHAT_ID = 0;   // your Telegram chat id (a number). Messages from anyone else are ignored.\nconst TIMEZONE = 'UTC';      // your timezone, e.g. 'Europe/London', so dates roll over at your midnight\nconst FUNCTION_URL = 'https://ashxmwqkwjchpfnnvbbb.supabase.co/functions/v1/assistant';\n// ─────────────────────────────────────────────────────────────────────\n\nconst HELP = [\n  'Send me a photo and I log it:',\n  '• tank gauge → tank level',\n  '• boiler pressure gauge → pressure (add the caption \"hot\" if the heating is running)',\n  '• boiler error display → fault',\n  'Text works too: \"pressure 1.5\", \"topped up to 1.8\", \"F.22, reset the boiler\".',\n  'Ask things like \"what\\'s my pressure?\" or \"when did I last top up?\".',\n  '\"undo\" removes the last thing I logged.',\n].join('\\n');\nconst MAX_IMAGE_BYTES = 3.5 * 1024 * 1024;   // the API takes images up to 5 MB once base64-encoded\nconst PENDING_TTL_MS = 24 * 3600 * 1000;\n\nconst item = $input.first();\nconst msg = item.json.message;\nif (!msg || msg.chat?.id !== ALLOWED_CHAT_ID) return [];\n\nconst localDate = unix => new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' })\n  .format(new Date(unix * 1000));\nconst store = $getWorkflowStaticData('global');\nstore.undo ||= [];\nif (store.pending && Date.now() - store.pending.at > PENDING_TTL_MS) delete store.pending;\n\nconst text = (msg.text ?? msg.caption ?? '').trim();\nconst lower = text.toLowerCase().replace(/[.!]+$/, '');\nconst base = { chatId: msg.chat.id, replyTo: msg.message_id, functionUrl: FUNCTION_URL, msgDate: localDate(msg.date), text };\nconst reply = r => [{ json: { ...base, needsAI: false, reply: r } }];\nconst isImage = !!(msg.photo || (msg.document && /^image\\//.test(msg.document.mime_type || '')));\n\nif (!isImage) {\n  if (/^\\/?undo$/.test(lower)) {\n    const last = store.undo[store.undo.length - 1];\n    if (!last) return reply('Nothing to undo.');\n    const fnCall = last.kind === 'topup' ? { action: 'clear_topup', id: last.id } : { action: 'delete', table: last.table, id: last.id };\n    return [{ json: { ...base, needsAI: false, fnCall, undoing: last } }];\n  }\n  if (store.pending && /^(yes|y|ok|okay|save|correct|👍)$/.test(lower))\n    return [{ json: { ...base, needsAI: false, fnCall: store.pending.fnCall, describe: store.pending.describe, undoKind: store.pending.undoKind, fromPending: true } }];\n  if (store.pending && /^(no|n|cancel|discard)$/.test(lower)) { delete store.pending; return reply('Okay, not saved.'); }\n  if (/^\\/?(start|help)$/.test(lower) || !text) return reply(HELP);\n}\n\nlet image = null;\nif (isImage) {\n  const bin = item.binary?.data;\n  if (!bin) return reply('❌ I couldn\\'t download that photo. Please send it again.');\n  const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n  if (buf.length > MAX_IMAGE_BYTES) return reply('❌ That image is too large. Send it as a normal photo, not as a file.');\n  const type = /^image\\/(jpeg|png|gif|webp)$/.test(bin.mimeType || '') ? bin.mimeType : 'image/jpeg';\n  image = { mediaType: type, data: buf.toString('base64') };\n}\nreturn [{ json: { ...base, needsAI: true, image, pending: store.pending ?? null } }];\n"
+      },
+      "id": "7bb8d1bf-72f0-4e7a-b30f-d99c30433b94",
+      "name": "Prepare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b15bce0d-db9c-43e7-aef2-8cf26f5bf312",
+              "leftValue": "={{ $json.needsAI }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f7894068-b581-4ae3-8b4b-dd611e7a1a11",
+      "name": "Needs AI?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare').first().json.functionUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"context\"}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a71e0c53-ce4a-4f80-aece-19002f5a028a",
+      "name": "Get context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "LPG assistant token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the Claude request: the photo (if any), the message, and recent data from the app.\nconst p = $('Prepare').first().json;\nconst ctx = $input.first().json;\n\nconst SYSTEM = `You are the logging assistant for a home LPG tank and gas boiler tracker. The owner sends Telegram messages: usually a photo of a gauge, sometimes a short text or a question. Decide what the message is, read any value, and return JSON for the workflow to act on.\n\nActions\n- log_reading: the tank gauge (float gauge on the LPG tank, a dial marked in %, often 5–95, usually under a lid). Put the level in % in \"level\". Also for texts like \"tank 45%\".\n- log_pressure: the boiler's water pressure gauge (a dial, usually 0–4 bar with coloured zones, or a digital display in bar). Put it in \"bar\". Set \"hot\" true only if the user says the heating is running or hot, or a display clearly shows the system running hot; otherwise false. If the same message says they topped up to X (e.g. caption \"before top-up, now 1.8\"), put X in \"refilled_to\". Also for texts like \"pressure 1.5\".\n- set_topup: a message saying they topped up or refilled the heating system to X bar, without a new before-reading. Put X in \"refilled_to\". It is attached to the latest pressure reading of that day.\n- log_fault: a boiler error or fault display, or a text reporting one (e.g. F.22, F.28). Put the code in \"code\" and anything they say they did in \"fault_action\".\n- correct_pending: there is a pending entry (shown below) and the message corrects its value (\"it's 1.5\", \"45%\"). Put the corrected value in level, bar or refilled_to.\n- answer: a question about their tank, pressure, top-ups, faults or usage. Answer from the recent data only; never invent numbers. For exact order or empty dates, give a rough estimate from recent readings if you can and say the app has the weather-adjusted forecast.\n- unknown: anything else. Reply briefly with what you can do.\n\nReading dials\nFirst work out the scale (start, end, labelled and minor marks), then where the needle points relative to the nearest marks, then the value. Tank level to the nearest 1 %, pressure to the nearest 0.05 bar.\nconfidence: \"high\" when the needle and scale are clearly readable; \"medium\" if slightly ambiguous; \"low\" with glare, blur, a steep angle, a needle you can't place between marks, or a value far from recent entries without a reason (tank level rising with no delivery, pressure rising with no top-up). For texts that state a value, use \"high\". For answer and unknown, use \"high\".\n\nDates\nUse the message date unless the text says otherwise (\"yesterday\", a weekday, a date). Never a future date. Format YYYY-MM-DD.\n\nreply\n- For log actions and correct_pending: at most one short line comparing with recent entries, e.g. \"Down 0.15 bar since 14 Dec; the top-up level is 1.2.\" Don't restate the value; the workflow adds it. Use an empty string when there's nothing useful. If confidence is low, say briefly why.\n- For answer and unknown: the full answer in 1–3 short lines.\nPlain text only, no markdown.\n\nSettings in the data: pressure_target, pressure_min (top-up level), pressure_max (too high), capacity_l (tank litres), safety_pct (tank safety floor).`;\n\nconst SCHEMA = {\n  type: 'object',\n  additionalProperties: false,\n  properties: {\n    action: { type: 'string', enum: ['log_reading', 'log_pressure', 'set_topup', 'log_fault', 'correct_pending', 'answer', 'unknown'] },\n    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },\n    date: { type: 'string' },\n    level: { type: 'number' },\n    bar: { type: 'number' },\n    refilled_to: { type: 'number' },\n    hot: { type: 'boolean' },\n    code: { type: 'string' },\n    fault_action: { type: 'string' },\n    reply: { type: 'string' },\n  },\n  required: ['action', 'confidence', 'reply'],\n};\n\nconst data = ctx.ok ? (({ ok, ...rest }) => rest)(ctx) : { error: 'could not load data: ' + (ctx.error?.message ?? ctx.error ?? 'unknown') };\nconst weekday = new Date(p.msgDate + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });\nconst lines = [\n  `Message date: ${p.msgDate} (${weekday})`,\n  `Message text: ${p.text ? JSON.stringify(p.text) : '(none)'}`,\n  p.image ? 'A photo is attached.' : 'No photo.',\n  `Pending entry waiting for confirmation: ${p.pending ? JSON.stringify(p.pending.fnCall) : 'none'}`,\n  `Recent data from the app (JSON): ${JSON.stringify(data)}`,\n];\nconst content = [];\nif (p.image) content.push({ type: 'image', source: { type: 'base64', media_type: p.image.mediaType, data: p.image.data } });\ncontent.push({ type: 'text', text: lines.join('\\n') });\n\nconst claudeBody = {\n  model: 'claude-opus-5-5',\n  max_tokens: 16000,\n  fallbacks: 'default',          // if a safety check declines, the API retries on another model\n  output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },\n  system: SYSTEM,\n  messages: [{ role: 'user', content }],\n};\nreturn [{ json: { claudeBody } }];\n"
+      },
+      "id": "45e0ae8a-ce99-4369-b4d8-e064d6144250",
+      "name": "Build Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.claudeBody) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 180000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        }
+      },
+      "id": "8e2be68b-aae3-488f-be10-50f21cb42536",
+      "name": "Ask Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Anthropic API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns Claude's answer into a call to the Supabase function, a question back, or a plain reply.\nconst p = $('Prepare').first().json;\nconst res = $input.first().json;\nconst store = $getWorkflowStaticData('global');\nconst base = { chatId: p.chatId, replyTo: p.replyTo, functionUrl: p.functionUrl, msgDate: p.msgDate };\nconst reply = r => [{ json: { ...base, reply: r } }];\n\nif (res.type === 'error' || res.error) return reply('❌ The AI request failed: ' + (res.error?.message ?? JSON.stringify(res.error)));\nif (res.stop_reason === 'refusal') return reply('❌ I couldn\\'t process that message. Try another photo or type the value.');\nif (res.stop_reason === 'max_tokens') return reply('❌ That took too long to read. Try a clearer photo or type the value.');\nconst block = (res.content || []).filter(b => b.type === 'text').pop();\nlet r;\ntry { r = JSON.parse(block.text); } catch (e) { return reply('❌ I couldn\\'t make sense of the reply. Please try again.'); }\n\nconst note = (r.reply || '').trim();\nconst fmtBar = b => `${(+b).toFixed(2).replace(/0$/, '')} bar`;\nconst inRange = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;\nconst bad = what => reply(`❌ I read ${what}, which doesn't look right. Send the value as text, e.g. \"pressure 1.5\" or \"tank 45%\".`);\n\nlet fnCall, describe, undoKind;\nlet action = r.action;\nif (action === 'correct_pending') {\n  if (!p.pending) return reply(note || 'There\\'s nothing waiting for confirmation.');\n  fnCall = { ...p.pending.fnCall };\n  if (fnCall.action === 'log_reading' && r.level != null) fnCall.level = r.level;\n  if (fnCall.action === 'log_pressure' && r.bar != null) fnCall.bar = r.bar;\n  if (r.refilled_to != null && (fnCall.action === 'set_topup' || fnCall.action === 'log_pressure')) fnCall.refilled_to = r.refilled_to;\n  r.confidence = 'high';\n  action = { log_reading: 'log_reading', log_pressure: 'log_pressure', set_topup: 'set_topup' }[fnCall.action] || action;\n  Object.assign(r, { level: fnCall.level, bar: fnCall.bar, refilled_to: fnCall.refilled_to, hot: fnCall.hot, date: fnCall.date });\n}\nconst date = /^\\d{4}-\\d{2}-\\d{2}$/.test(r.date || '') && r.date <= p.msgDate ? r.date : p.msgDate;\n\nswitch (action) {\n  case 'log_reading':\n    if (!inRange(r.level, 0, 100)) return bad(`a tank level of ${r.level ?? 'nothing'}`);\n    fnCall = { action: 'log_reading', date, level: Math.round(r.level), note: 'via Telegram' };\n    describe = `Tank ${Math.round(r.level)}%`;\n    break;\n  case 'log_pressure':\n    if (!inRange(r.bar, 0, 6)) return bad(`a pressure of ${r.bar ?? 'nothing'}`);\n    if (r.refilled_to != null && !(inRange(r.refilled_to, 0, 6) && r.refilled_to > r.bar)) return bad(`a top-up from ${r.bar} to ${r.refilled_to} bar`);\n    fnCall = { action: 'log_pressure', date, bar: r.bar, hot: r.hot === true, refilled_to: r.refilled_to ?? null, note: 'via Telegram' };\n    describe = r.refilled_to != null ? `Topped up ${fmtBar(r.bar)} → ${fmtBar(r.refilled_to)}` : `Pressure ${fmtBar(r.bar)} (${r.hot ? 'hot' : 'cold'})`;\n    break;\n  case 'set_topup':\n    if (!inRange(r.refilled_to, 0, 6)) return bad(`a top-up to ${r.refilled_to ?? 'nothing'}`);\n    fnCall = { action: 'set_topup', date, refilled_to: r.refilled_to };\n    describe = `Topped up to ${fmtBar(r.refilled_to)}`;\n    undoKind = 'topup';\n    break;\n  case 'log_fault':\n    if (!r.code && !r.fault_action) return reply(note || 'I couldn\\'t see a fault code. Send it as text, e.g. \"F.22\".');\n    fnCall = { action: 'log_fault', date, code: r.code || null, action: r.fault_action || null };\n    describe = `Fault ${r.code || ''}`.trim() + ' logged';\n    break;\n  default:\n    return reply(note || 'Send me a photo of the tank gauge, the boiler pressure gauge or a boiler error, or type \"help\".');\n}\n\nif (r.confidence === 'low') {\n  store.pending = { fnCall, describe, undoKind, at: Date.now() };\n  const day = new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });\n  return reply(`🤔 I read: ${describe}, ${day}, but I'm not sure.${note ? ' ' + note : ''}\\nReply \"yes\" to save it, send the right value, or \"no\".`);\n}\ndelete store.pending;\nreturn [{ json: { ...base, fnCall, describe, undoKind, note } }];\n"
+      },
+      "id": "27f0265d-14f9-493f-a781-86765c4feee9",
+      "name": "Interpret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c2cd2065-571c-424a-93aa-29e32739217f",
+              "leftValue": "={{ !!$json.fnCall }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f39ae7c9-4de8-4671-a71a-52fff822a96c",
+      "name": "Save?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.functionUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.fnCall) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "1051fd85-d804-4922-bcb3-d2bce66647da",
+      "name": "Call function",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "LPG assistant token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Writes the reply after the Supabase function has run, and keeps the undo list.\nconst s = $('Save?').first().json;\nconst res = $input.first().json;\nconst store = $getWorkflowStaticData('global');\nstore.undo ||= [];\nconst out = r => [{ json: { chatId: s.chatId, replyTo: s.replyTo, reply: r } }];\n\nif (!res.ok) {\n  const err = typeof res.error === 'string' ? res.error : res.error?.message ?? res.message ?? 'unknown error';\n  return out(`❌ Couldn't ${s.undoing ? 'undo' : 'save'}: ${err}`);\n}\n\nif (s.undoing) {\n  const i = store.undo.findLastIndex(u => u.id === s.undoing.id && u.kind === s.undoing.kind);\n  if (i >= 0) store.undo.splice(i, 1);\n  return out(`↩️ Removed: ${s.undoing.describe}.`);\n}\n\nif (s.fromPending) delete store.pending;\nconst row = res.row || {};\nconst day = new Date((row.date || s.msgDate) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });\nstore.undo.push({ table: res.table, id: row.id, kind: s.undoKind || 'row', describe: `${s.describe}, ${day}` });\nstore.undo = store.undo.slice(-10);\nreturn out(`✅ ${s.describe}, ${day}.${s.note ? '\\n' + s.note : ''}\\nReply \"undo\" to remove it.`);\n"
+      },
+      "id": "1dab3ff9-709d-4903-b9ef-3fa35057ac6e",
+      "name": "Format reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "reply_to_message_id": "={{ $json.replyTo }}"
+        }
+      },
+      "id": "ac19b20f-9914-41f6-8664-e13bc5eaac06",
+      "name": "Send reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2200,
+        300
+      ],
+      "webhookId": "f77a7036-0d95-4218-a459-fe0d3e95dd12",
+      "credentials": {
+        "telegramApi": {
+          "name": "LPG Telegram bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "Needs AI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs AI?": {
+      "main": [
+        [
+          {
+            "node": "Get context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get context": {
+      "main": [
+        [
+          {
+            "node": "Build Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude request": {
+      "main": [
+        [
+          {
+            "node": "Ask Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Claude": {
+      "main": [
+        [
+          {
+            "node": "Interpret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpret": {
+      "main": [
+        [
+          {
+            "node": "Save?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save?": {
+      "main": [
+        [
+          {
+            "node": "Call function",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call function": {
+      "main": [
+        [
+          {
+            "node": "Format reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format reply": {
+      "main": [
+        [
+          {
+            "node": "Send reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}
