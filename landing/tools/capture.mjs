@@ -1,4 +1,4 @@
-// Renders the real app (../../index.html) with a stubbed Supabase client and
+// Renders the real app (../../app/index.html) with a stubbed Supabase client and
 // synthetic weather, then saves marketing screenshots to ../img.
 // Usage: node landing/tools/capture.mjs   (needs Playwright with Chromium)
 import { createRequire } from 'node:module';
@@ -122,7 +122,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': f.endsWith('.html') ? 'text/html' : 'application/octet-stream' });
   fs.createReadStream(f).pipe(res);
 }).listen(0);
-const base = `http://127.0.0.1:${server.address().port}/index.html`;
+const base = `http://127.0.0.1:${server.address().port}/app/index.html`;
 
 async function page(browser, opts) {
   const ctx = await browser.newContext(opts);

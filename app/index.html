@@ -1,0 +1,2198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#EDF0F3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D141E" media="(prefers-color-scheme: dark)">
+<title>LPG Tank Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+/* ── Tokens ─────────────────────────────────────────────────────────
+   Steel grey ground, white panels, navy ink, propane blue as the one
+   working colour. Amber / red / green only ever mean status. */
+:root{
+  --ground:#EDF0F3; --panel:#FFFFFF; --sunk:#F4F6F8;
+  --ink:#15202E; --muted:#5B6675; --faint:#8C96A3;
+  --line:#DCE1E7; --line-strong:#C3CBD5;
+  --blue:#1D5BD8; --blue-soft:#E3EBFC; --blue-ink:#123E99;
+  --amber:#E8A317; --amber-soft:#FCF1D9; --amber-ink:#7A4F00;
+  --red:#C8372D; --red-soft:#FBE5E3; --red-ink:#8F231B;
+  --green:#1E8A5A; --green-soft:#DFF2E8; --green-ink:#145E3D;
+  --r-panel:18px; --r-ctl:10px;
+  --display:'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif;
+  --text:'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --nav-h:64px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --ground:#0D141E; --panel:#151F2C; --sunk:#1B2737;
+  --ink:#E7ECF2; --muted:#9AA6B5; --faint:#6E7A8A;
+  --line:#243245; --line-strong:#33445B;
+  --blue:#6E9BFF; --blue-soft:#1A2B4D; --blue-ink:#B9CDFF;
+  --amber:#F0B53A; --amber-soft:#3A2D10; --amber-ink:#F6D58E;
+  --red:#F0675C; --red-soft:#3D1A18; --red-ink:#F7B2AC;
+  --green:#4CC38A; --green-soft:#12301F; --green-ink:#A6E3C4;
+}}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{overflow-x:hidden;font-family:var(--text);font-size:15px;line-height:1.5;background:var(--ground);color:var(--ink);min-height:100vh;
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ── App shell ─────────────────────────────────────────────────── */
+.app{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-height:100vh}
+.main,.panel,.lr-main{min-width:0}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;
+  padding:calc(10px + env(safe-area-inset-top)) 18px 10px;background:color-mix(in srgb,var(--ground) 88%,transparent);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.01em}
+.brand-mark{width:28px;height:28px;flex-shrink:0}
+.who{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+.icon-btn{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.icon-btn:hover{background:var(--sunk);color:var(--ink)}
+.icon-btn svg{width:20px;height:20px}
+
+.main{padding:4px 16px calc(var(--nav-h) + 28px + env(safe-area-inset-bottom));max-width:980px;width:100%;margin:0 auto}
+.page-title{font-family:var(--display);font-weight:700;font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:8px 2px 16px}
+
+/* Bottom navigation (mobile) */
+.bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);
+  height:calc(var(--nav-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);
+  background:var(--panel);border-top:1px solid var(--line)}
+.nav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;
+  color:var(--faint);font-size:11px;font-weight:500;cursor:pointer;min-width:0}
+.nav-btn svg{width:22px;height:22px}
+.nav-btn.active{color:var(--blue)}
+.nav-add{align-self:center;justify-self:center;width:52px;height:52px;border-radius:50%;border:0;background:var(--blue);color:#fff;
+  display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px -6px color-mix(in srgb,var(--blue) 70%,transparent)}
+.nav-add svg{width:24px;height:24px}
+.nav-add.active{outline:3px solid var(--blue-soft)}
+
+/* "More" sheet */
+.sheet-scrim{position:fixed;inset:0;z-index:40;background:rgba(10,16,24,.35);opacity:0;pointer-events:none;transition:opacity .2s}
+.sheet{position:fixed;left:8px;right:8px;bottom:calc(var(--nav-h) + 8px + env(safe-area-inset-bottom));z-index:41;background:var(--panel);
+  border-radius:var(--r-panel);padding:8px;transform:translateY(12px);opacity:0;pointer-events:none;transition:transform .2s,opacity .2s;
+  box-shadow:0 20px 50px -20px rgba(10,16,24,.45)}
+.sheet-open .sheet-scrim{opacity:1;pointer-events:auto}
+.sheet-open .sheet{transform:none;opacity:1;pointer-events:auto}
+.sheet-item{display:flex;align-items:center;gap:14px;width:100%;padding:14px 12px;border:0;background:none;border-radius:12px;font-size:16px;cursor:pointer;text-align:left}
+.sheet-item:hover,.sheet-item.active{background:var(--sunk)}
+.sheet-item svg{width:20px;height:20px;color:var(--muted)}
+
+/* Sidebar (desktop) */
+.sidebar{display:none}
+@media (min-width:900px){
+  .app{grid-template-columns:232px minmax(0,1fr)}
+  .topbar,.bottomnav,.sheet,.sheet-scrim{display:none}
+  .sidebar{display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;padding:22px 14px;border-right:1px solid var(--line);background:var(--panel)}
+  .sidebar .brand{padding:0 10px 18px}
+  .side-btn{display:flex;align-items:center;gap:12px;padding:10px 12px;border:0;background:none;border-radius:var(--r-ctl);color:var(--muted);font-size:14.5px;font-weight:500;cursor:pointer;text-align:left}
+  .side-btn svg{width:19px;height:19px}
+  .side-btn:hover{background:var(--sunk);color:var(--ink)}
+  .side-btn.active{background:var(--blue-soft);color:var(--blue-ink)}
+  .side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .main{padding:28px 36px 48px}
+  .page-title{font-size:32px;margin-top:4px}
+}
+
+/* ── Pages & panels ───────────────────────────────────────────── */
+.tab-content{display:none}
+.tab-content.active{display:block;animation:page-in .18s ease-out}
+@keyframes page-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.panel{background:var(--panel);border-radius:var(--r-panel);padding:18px;margin-bottom:14px;border:1px solid var(--line)}
+@media (prefers-color-scheme:dark){.panel{border-color:transparent}}
+.panel h2{font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:-.01em;line-height:1.25;margin-bottom:4px}
+.panel h2 + .hint, .panel h2 + .lede{margin-top:2px}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}
+.panel-head h2{margin:0}
+.lede{color:var(--muted);font-size:14px;margin-bottom:14px;max-width:62ch}
+.hint{font-size:13px;color:var(--muted);line-height:1.55;margin-bottom:12px;max-width:68ch}
+.hint strong{color:var(--ink);font-weight:600}
+.empty{color:var(--muted);font-size:14px;padding:10px 0}
+.chart{position:relative;width:100%;height:220px}
+.chart-tall{height:260px}
+.grid-2{display:grid;grid-template-columns:1fr;gap:14px}
+@media (min-width:900px){.grid-2{grid-template-columns:1fr 1fr}.grid-2 > .panel{margin-bottom:0}.grid-2{margin-bottom:14px}}
+
+/* ── Dashboard hero: the tank gauge ───────────────────────────── */
+.hero{display:grid;grid-template-columns:1fr;gap:6px;padding:18px 18px 20px}
+.gauge-wrap{position:relative;width:100%;max-width:340px;margin:0 auto}
+.gauge-wrap svg{display:block;width:100%;height:auto;overflow:visible}
+.gauge-read{position:relative;margin-top:-21%;text-align:center}
+.gauge-pct{font-family:var(--display);font-weight:700;font-size:clamp(46px,14vw,64px);line-height:1;letter-spacing:-.04em}
+.gauge-pct small{font-size:.45em;letter-spacing:0;margin-left:2px;color:var(--muted);font-weight:500}
+.gauge-sub{font-size:13px;color:var(--muted);margin-top:4px}
+.needle{transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+.hero-side{display:flex;flex-direction:column;gap:14px;justify-content:center}
+.status-line{display:flex;align-items:center;justify-content:center;gap:8px;min-height:26px}
+.key-dates{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);padding-top:14px;margin-top:4px}
+.key-dates > div{padding:0 4px}
+.key-dates > div + div{border-left:1px solid var(--line);padding-left:16px}
+.kd-label{font-size:12.5px;color:var(--muted)}
+.kd-value{font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:-.01em;line-height:1.2}
+.kd-sub{font-size:12.5px;color:var(--muted)}
+@media (min-width:640px){
+  .hero{grid-template-columns:minmax(260px,340px) 1fr;gap:28px;align-items:center;padding:22px 26px}
+  .status-line{justify-content:flex-start}
+  .key-dates{border-top:0;padding-top:0;margin-top:0}
+}
+
+/* Stat strip: two figures side by side, divided, not boxed */
+.stats{display:grid;grid-template-columns:1fr 1fr}
+.stat{padding:2px 4px}
+.stat + .stat{border-left:1px solid var(--line);padding-left:16px}
+.stat-label{font-size:12.5px;color:var(--muted)}
+.stat-value{font-family:var(--display);font-weight:700;font-size:26px;line-height:1.15;letter-spacing:-.02em}
+.stat-value .pm{font-family:var(--text);font-size:14px;font-weight:500;color:var(--muted);letter-spacing:0}
+.stat-sub{font-size:12.5px;color:var(--muted)}
+.split{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.split .hint{margin:0}
+
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.legend span{display:flex;align-items:center;gap:6px}
+.lsq{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin-bottom:12px}
+.fig{padding:0 4px}
+.fig + .fig{border-left:1px solid var(--line);padding-left:12px}
+.fig-label{font-size:12px;color:var(--muted)}
+.fig-value{font-family:var(--display);font-weight:700;font-size:22px;line-height:1.2;letter-spacing:-.01em}
+.fig-sub{font-size:12px;color:var(--muted)}
+
+/* ── Lists ────────────────────────────────────────────────────── */
+.list-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.list-row:last-child{border-bottom:0}
+.lr-main{min-width:0}
+.lr-title{font-weight:600;font-size:14.5px}
+.lr-title .soft{font-weight:400;color:var(--muted);margin-left:6px}
+.lr-sub{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:2px;overflow-wrap:anywhere}
+.lr-end{text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.lr-value{font-weight:600;font-size:14.5px;white-space:nowrap}
+.ok-text{color:var(--green-ink)} .warn-text{color:var(--amber-ink)} .bad-text{color:var(--red-ink)}
+
+/* ── Status pills & alerts ────────────────────────────────────── */
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.b-ok{background:var(--green-soft);color:var(--green-ink)}
+.b-warn{background:var(--amber-soft);color:var(--amber-ink)}
+.b-danger{background:var(--red-soft);color:var(--red-ink)}
+.b-info{background:var(--blue-soft);color:var(--blue-ink)}
+.alert{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;font-size:14px;line-height:1.5;margin-bottom:10px}
+.alert .dot{width:4px;align-self:stretch;border-radius:4px;flex-shrink:0}
+.a-warn{background:var(--amber-soft);color:var(--amber-ink)} .a-warn .dot{background:var(--amber)}
+.a-danger{background:var(--red-soft);color:var(--red-ink)} .a-danger .dot{background:var(--red)}
+.a-ok{background:var(--green-soft);color:var(--green-ink)} .a-ok .dot{background:var(--green)}
+.a-info{background:var(--blue-soft);color:var(--blue-ink)} .a-info .dot{background:var(--blue)}
+#alert-box:empty{display:none}
+
+/* ── Forms ────────────────────────────────────────────────────── */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-grid .full{grid-column:1/-1}
+@media (max-width:380px){.form-grid{grid-template-columns:1fr}}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field label{font-size:13px;font-weight:500;color:var(--muted)}
+.field input,.field select{appearance:none;-webkit-appearance:none;width:100%;min-height:46px;padding:10px 12px;font:inherit;font-size:16px;color:var(--ink);
+  background:var(--sunk);border:1px solid var(--line);border-radius:var(--r-ctl);outline:none;transition:border-color .15s,background .15s}
+.field select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%238C96A3' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 14px center;padding-right:36px}
+.field input:focus,.field select:focus{border-color:var(--blue);background:var(--panel)}
+.field input::placeholder{color:var(--faint)}
+.check{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--muted);margin-top:14px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:var(--blue)}
+.btn{display:block;width:100%;min-height:48px;margin-top:16px;padding:12px 18px;border:0;border-radius:12px;background:var(--blue);color:#fff;
+  font-size:15.5px;font-weight:600;cursor:pointer;transition:filter .15s}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{filter:brightness(.95)}
+.btn-ghost{background:transparent;color:var(--ink);border:1px solid var(--line-strong)}
+.btn-sm{min-height:46px;padding:0 14px;border-radius:var(--r-ctl);border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn-sm:hover{background:var(--sunk)}
+.btn-del{white-space:nowrap;padding:5px 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--red-ink);font-size:12.5px;font-weight:500;cursor:pointer}
+.btn-del:hover{background:var(--red-soft)}
+.msg{font-size:13.5px;margin-top:10px;min-height:20px}
+@media (min-width:640px){.btn{width:auto;min-width:200px}}
+
+/* Weather now */
+.wx-pair{display:grid;grid-template-columns:1fr 1fr;margin:4px 0 12px}
+.wx-big{padding:0 4px}
+.wx-big + .wx-big{border-left:1px solid var(--line);padding-left:16px}
+.wx-big-val{font-family:var(--display);font-weight:700;font-size:36px;line-height:1.1;letter-spacing:-.02em}
+.wx-big-sub{font-size:13px;color:var(--muted)}
+.wx-big-lbl{font-size:12.5px;color:var(--muted)}
+
+/* Auth */
+#auth-screen{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:var(--ground)}
+.auth-card{width:min(380px,100%);background:var(--panel);border-radius:22px;padding:28px 24px;border:1px solid var(--line)}
+.auth-card .brand{font-size:24px;margin-bottom:6px}
+.auth-card .lede{margin-bottom:22px}
+.auth-card .field{margin-bottom:12px}
+.auth-card .btn{width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16a7.5 7.5 0 1 1 15 0"/><path d="m12 16 3.5-4.5"/><circle cx="12" cy="16" r="1.2" fill="currentColor"/><path d="M3 20h18"/></symbol>
+    <symbol id="i-weather" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0Z"/><path d="M12 9v7"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="11" height="9" rx="4.5"/><path d="M13.5 10h4l3 3.5V16h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.6-5.6 3.9-8.8.9 2 2 3 3.3 3.6.3-1.5 1-3.1 2.1-4.6 1.6 2.3 3.7 5.1 3.7 9.8 0 3.6-2.6 6.2-6.5 6.2Z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></symbol>
+    <symbol id="i-mark" viewBox="0 0 32 32"><rect x="3" y="9" width="26" height="16" rx="8" fill="var(--blue)"/><rect x="12" y="5" width="8" height="5" rx="2" fill="var(--blue)"/><path d="M7 19h18" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".55"/></symbol>
+  </defs>
+</svg>
+
+<!-- AUTH SCREEN -->
+<div id="auth-screen">
+  <div class="auth-card">
+    <div class="brand"><svg class="brand-mark"><use href="#i-mark"/></svg>LPG tracker</div>
+    <p class="lede">Sign in to see your tank.</p>
+    <div class="field"><label for="a-email">Email</label><input type="email" id="a-email" autocomplete="email"></div>
+    <div class="field"><label for="a-pass">Password</label><input type="password" id="a-pass" autocomplete="current-password"></div>
+    <button class="btn" id="btn-signin" onclick="authSignIn()">Sign in</button>
+    <button class="btn btn-ghost" id="btn-register" onclick="authRegister()">Create account</button>
+    <div id="auth-msg" class="msg"></div>
+  </div>
+</div>
+
+<!-- MAIN APP (hidden until signed in) -->
+<div class="app" style="display:none">
+
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="brand"><svg class="brand-mark"><use href="#i-mark"/></svg>LPG tracker</div>
+    <button class="side-btn active" data-tab="dashboard" onclick="switchTab('dashboard')"><svg><use href="#i-home"/></svg>Tank</button>
+    <button class="side-btn" data-tab="log" onclick="switchTab('log')"><svg><use href="#i-plus"/></svg>Log a reading</button>
+    <button class="side-btn" data-tab="weather" onclick="switchTab('weather')"><svg><use href="#i-weather"/></svg>Weather</button>
+    <button class="side-btn" data-tab="deliveries" onclick="switchTab('deliveries')"><svg><use href="#i-truck"/></svg>Deliveries</button>
+    <button class="side-btn" data-tab="history" onclick="switchTab('history')"><svg><use href="#i-list"/></svg>Readings</button>
+    <button class="side-btn" data-tab="boiler" onclick="switchTab('boiler')"><svg><use href="#i-flame"/></svg>Boiler log</button>
+    <button class="side-btn" data-tab="settings" onclick="switchTab('settings')"><svg><use href="#i-gear"/></svg>Settings</button>
+    <div class="side-foot"><span class="who" id="app-sub-side"></span><button class="icon-btn" onclick="authSignOut()" title="Sign out" aria-label="Sign out"><svg><use href="#i-out"/></svg></button></div>
+  </aside>
+
+  <header class="topbar">
+    <div class="brand"><svg class="brand-mark"><use href="#i-mark"/></svg>LPG tracker</div>
+    <div style="display:flex;align-items:center;gap:4px"><span class="who" id="app-sub">Loading…</span>
+      <button class="icon-btn" id="btn-signout" onclick="authSignOut()" title="Sign out" aria-label="Sign out"><svg><use href="#i-out"/></svg></button></div>
+  </header>
+
+  <main class="main">
+
+    <!-- DASHBOARD -->
+    <section class="tab-content active" id="tab-dashboard">
+      <div id="alert-box"></div>
+
+      <div class="panel hero">
+        <div class="gauge-wrap">
+          <svg id="gauge" viewBox="0 0 300 236" role="img" aria-labelledby="m-level"></svg>
+          <div class="gauge-read">
+            <div class="gauge-pct" id="m-level">—</div>
+            <div class="gauge-sub" id="m-liters">—</div>
+          </div>
+        </div>
+        <div class="hero-side">
+          <div class="status-line"><span id="status-badge"></span><span class="kd-sub" id="m-level-note"></span></div>
+          <div class="key-dates">
+            <div><div class="kd-label">Runs out in</div><div class="kd-value" id="m-days">—</div></div>
+            <div><div class="kd-label">Plan</div><div class="kd-sub" id="m-edate" style="font-size:14px;color:var(--ink);font-weight:500">—</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="stats">
+          <div class="stat"><div class="stat-label">Daily use</div><div class="stat-value" id="m-daily">—</div><div class="stat-sub" id="m-dcost">—</div><div class="stat-sub" id="m-dunits">—</div></div>
+          <div class="stat"><div class="stat-label">This month at this rate</div><div class="stat-value" id="m-monthly">—</div><div class="stat-sub" id="m-annual">—</div></div>
+        </div>
+        <div class="split"><div id="use-split" class="hint"></div></div>
+      </div>
+
+      <div class="panel" id="pr-card">
+        <div class="panel-head"><h2>Heating system pressure</h2><span id="pr-badge"></span></div>
+        <div id="pr-body"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Use and temperature</h2></div>
+        <div class="legend" id="main-legend">
+          <span><span class="lsq" style="background:#AEB6C1"></span>Baseline</span>
+          <span><span class="lsq" style="background:var(--blue)"></span>Heating</span>
+          <span><span class="lsq" style="background:color-mix(in srgb,var(--blue) 30%,transparent)"></span>Low confidence</span>
+          <span id="legend-temp" style="display:none"><span class="lsq" style="background:var(--amber)"></span>Average temperature</span>
+        </div>
+        <div class="chart chart-tall"><canvas id="mainChart"></canvas></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2 id="outlook-title">Season outlook</h2></div>
+        <div id="outlook"></div>
+      </div>
+    </section>
+
+    <!-- WEATHER -->
+    <section class="tab-content" id="tab-weather">
+      <h1 class="page-title">Weather</h1>
+      <div class="panel">
+        <div class="panel-head"><h2>Now in <span id="wx-loc">—</span></h2></div>
+        <div id="wx-now"><div class="empty">Set your location in Settings to load weather.</div></div>
+      </div>
+      <div class="panel">
+        <h2>Forecast for your tank</h2>
+        <div id="wx-model" class="hint"></div>
+        <div class="chart"><canvas id="fcChart"></canvas></div>
+      </div>
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Use against temperature</h2>
+          <div class="hint" id="corr-label">—</div>
+          <div class="chart"><canvas id="corrChart"></canvas></div>
+        </div>
+        <div class="panel">
+          <h2>House heat loss</h2>
+          <div id="wx-heatloss"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Periods between readings</h2>
+        <div id="wx-periods"><div class="empty">Add 2 or more readings and set your location to see periods.</div></div>
+      </div>
+    </section>
+
+    <!-- LOG -->
+    <section class="tab-content" id="tab-log">
+      <h1 class="page-title">Log a reading</h1>
+      <div class="panel">
+        <p class="lede">Read the percentage off the gauge on the tank.</p>
+        <div class="form-grid">
+          <div class="field"><label for="f-date">Date</label><input type="date" id="f-date"></div>
+          <div class="field"><label for="f-level">Tank level (%)</label><input type="number" inputmode="decimal" id="f-level" min="0" max="100" placeholder="e.g. 45"></div>
+          <div class="field full"><label for="f-price">Price per litre (optional)</label><input type="number" inputmode="decimal" id="f-price" step="0.001" placeholder="e.g. 0.975"></div>
+          <div class="field full"><label for="f-note">Note (optional)</label><input type="text" id="f-note"></div>
+        </div>
+        <button class="btn" onclick="logReading()">Save reading</button>
+        <div class="msg" id="log-msg"></div>
+      </div>
+    </section>
+
+    <!-- DELIVERIES -->
+    <section class="tab-content" id="tab-deliveries">
+      <h1 class="page-title">Deliveries</h1>
+      <div class="panel">
+        <h2>Log a delivery</h2>
+        <p class="lede">Copy the figures from the invoice. Anything left blank is worked out where possible.</p>
+        <div class="form-grid">
+          <div class="field"><label for="d-date">Date</label><input type="date" id="d-date"></div>
+          <div class="field"><label for="d-supplier">Supplier</label><input type="text" id="d-supplier"></div>
+          <div class="field"><label for="d-litres">Litres delivered</label><input type="number" inputmode="decimal" id="d-litres" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-l15">Litres at 15 °C</label><input type="number" inputmode="decimal" id="d-l15" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-kg">Kilograms</label><input type="number" inputmode="decimal" id="d-kg" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-sg">Specific gravity</label><input type="number" inputmode="decimal" id="d-sg" step="0.0001" placeholder="e.g. 0.5100" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-net">Net amount, excl. VAT</label><input type="number" inputmode="decimal" id="d-net" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-vat">VAT amount</label><input type="number" inputmode="decimal" id="d-vat" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field full"><label for="d-total">Total, incl. VAT</label><input type="number" inputmode="decimal" id="d-total" step="0.01" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-before">Gauge before (%)</label><input type="number" inputmode="decimal" id="d-before" min="0" max="100" oninput="previewDelivery()"></div>
+          <div class="field"><label for="d-after">Gauge after (%)</label><input type="number" inputmode="decimal" id="d-after" min="0" max="100" oninput="previewDelivery()"></div>
+          <div class="field full"><label for="d-note">Note (optional)</label><input type="text" id="d-note"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="d-asreadings" checked> Also save the gauge levels as readings</label>
+        <div id="d-preview" style="margin-top:12px"></div>
+        <button class="btn" onclick="logDelivery()">Save delivery</button>
+        <div class="msg" id="d-msg"></div>
+      </div>
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Price paid, incl. VAT</h2>
+          <div class="chart"><canvas id="priceChart"></canvas></div>
+        </div>
+        <div class="panel">
+          <h2>Check a quote</h2>
+          <div class="field" style="margin-top:10px"><label for="q-price">Quoted price per litre, incl. VAT</label><input type="number" inputmode="decimal" id="q-price" step="0.001" oninput="checkQuote()"></div>
+          <div id="q-result" class="hint" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>All deliveries</h2>
+        <div id="delivery-list"></div>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="tab-content" id="tab-history">
+      <h1 class="page-title">Readings</h1>
+      <div class="panel"><div id="history-list"></div></div>
+    </section>
+
+    <!-- BOILER LOG -->
+    <section class="tab-content" id="tab-boiler">
+      <h1 class="page-title">Boiler log</h1>
+      <div class="panel">
+        <h2>Log a fault</h2>
+        <p class="lede">Level and temperature are filled in from your readings and that day's weather. Change them if you know better.</p>
+        <div class="form-grid">
+          <div class="field"><label for="i-date">Date</label><input type="date" id="i-date" onchange="prefillIncident()"></div>
+          <div class="field"><label for="i-code">Error code</label><input type="text" id="i-code" list="i-codes" placeholder="e.g. F.28">
+            <datalist id="i-codes"><option value="F.22">Low water pressure</option><option value="F.28">Ignition failure</option><option value="F.29">Flame lost</option><option value="Other"></option></datalist></div>
+          <div class="field"><label for="i-level">Tank level (%)</label><input type="number" inputmode="decimal" id="i-level" min="0" max="100"></div>
+          <div class="field"><label for="i-temp">Outside low (°C)</label><input type="number" inputmode="decimal" id="i-temp" step="0.1"></div>
+          <div class="field full"><label for="i-action">What was done</label><input type="text" id="i-action" placeholder="e.g. Reset boiler, ordered a delivery"></div>
+        </div>
+        <button class="btn" onclick="logIncident()">Save fault</button>
+        <div class="msg" id="i-msg"></div>
+      </div>
+      <div class="panel">
+        <h2>When faults happen</h2>
+        <div id="i-summary" class="hint"></div>
+        <div class="chart"><canvas id="incChart"></canvas></div>
+      </div>
+      <div class="panel">
+        <h2>All faults</h2>
+        <div id="incident-list"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Log system pressure</h2>
+        <p class="lede">Read the pressure gauge on the boiler. Readings taken cold, before the heating comes on, give the clearest trend. When you top up, tick the box and enter the pressure before and after.</p>
+        <div class="form-grid">
+          <div class="field"><label for="p-date">Date</label><input type="date" id="p-date"></div>
+          <div class="field"><label for="p-bar" id="p-bar-label">Pressure (bar)</label><input type="number" inputmode="decimal" id="p-bar" min="0" max="6" step="0.05" placeholder="e.g. 1.6"></div>
+          <div class="field"><label for="p-hot">System was</label>
+            <select id="p-hot"><option value="cold">Cold</option><option value="hot">Hot (heating running)</option></select></div>
+          <div class="field" id="p-after-field" style="display:none"><label for="p-after">Topped up to (bar)</label><input type="number" inputmode="decimal" id="p-after" min="0" max="6" step="0.05" placeholder="e.g. 1.8"></div>
+          <div class="field full"><label for="p-note">Note (optional)</label><input type="text" id="p-note"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="p-refill" onchange="togglePressureRefill()"> I topped up the system</label>
+        <button class="btn" onclick="logPressure()">Save pressure</button>
+        <div class="msg" id="p-msg"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Pressure trend</h2><span id="p-badge"></span></div>
+        <div id="p-summary"></div>
+        <div class="legend">
+          <span><span class="lsq" style="background:var(--blue)"></span>Cold reading</span>
+          <span><span class="lsq" style="background:color-mix(in srgb,var(--blue) 30%,transparent)"></span>Hot reading</span>
+          <span><span class="lsq" style="background:var(--green)"></span>Top-up</span>
+          <span><span class="lsq" style="background:var(--amber)"></span>Top-up level</span>
+        </div>
+        <div class="chart chart-tall"><canvas id="pChart"></canvas></div>
+        <div id="p-stretches" style="margin-top:12px"></div>
+      </div>
+      <div class="panel">
+        <h2>All pressure entries</h2>
+        <div id="pressure-list"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="tab-content" id="tab-settings">
+      <h1 class="page-title">Settings</h1>
+      <div class="panel">
+        <h2>Tank</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field"><label for="s-cap">Capacity (litres)</label><input type="number" inputmode="decimal" id="s-cap" placeholder="1000"></div>
+          <div class="field"><label for="s-price">Default price per litre</label><input type="number" inputmode="decimal" id="s-price" step="0.001" placeholder="0.627"></div>
+          <div class="field"><label for="s-cur">Currency symbol</label><input type="text" id="s-cur" placeholder="€"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>When to order</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field full"><label for="s-mode">Order point</label>
+            <select id="s-mode" onchange="toggleAlertFields()">
+              <option value="auto">Automatic</option>
+              <option value="seasonal">Different level per season</option>
+              <option value="fixed">One level all year</option>
+            </select></div>
+          <div class="field" data-mode="auto"><label for="s-lead">Delivery lead time (days)</label><input type="number" inputmode="decimal" id="s-lead" step="0.5" placeholder="7"></div>
+          <div class="field" data-mode="auto"><label for="s-safety">Safety floor (%)</label><input type="number" inputmode="decimal" id="s-safety" placeholder="25"></div>
+          <div class="field" data-mode="seasonal"><label for="s-winter">Winter, Dec–Feb (%)</label><input type="number" inputmode="decimal" id="s-winter" placeholder="35"></div>
+          <div class="field" data-mode="seasonal"><label for="s-shoulder">Mar–Apr and Oct–Nov (%)</label><input type="number" inputmode="decimal" id="s-shoulder" placeholder="30"></div>
+          <div class="field" data-mode="seasonal"><label for="s-summer">Summer, May–Sep (%)</label><input type="number" inputmode="decimal" id="s-summer" placeholder="20"></div>
+          <div class="field" data-mode="fixed"><label for="s-alert">Order at (%)</label><input type="number" inputmode="decimal" id="s-alert" placeholder="25"></div>
+        </div>
+        <div class="hint" id="alert-hint" style="margin:12px 0 0"></div>
+      </div>
+      <div class="panel">
+        <h2>Consumption</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field"><label for="s-gauge">Gauge accuracy (± points)</label><input type="number" inputmode="decimal" id="s-gauge" step="0.5" placeholder="5"></div>
+          <div class="field"><label for="s-baseline">Baseline L/day</label><input type="number" inputmode="decimal" id="s-baseline" step="0.1" placeholder="Auto"></div>
+        </div>
+        <div class="hint" style="margin:12px 0 0">Baseline is gas for hot water and cooking; anything above it counts as heating. Leave it blank to measure it from warm-weather periods (3 L/day until there are some).</div>
+      </div>
+      <div class="panel">
+        <h2>Heating system pressure</h2>
+        <div class="form-grid" style="margin-top:10px">
+          <div class="field"><label for="s-ptarget">Target (bar)</label><input type="number" inputmode="decimal" id="s-ptarget" step="0.05" placeholder="1.8"></div>
+          <div class="field"><label for="s-pmin">Top up at (bar)</label><input type="number" inputmode="decimal" id="s-pmin" step="0.05" placeholder="1.2"></div>
+          <div class="field"><label for="s-pmax">Too high above (bar)</label><input type="number" inputmode="decimal" id="s-pmax" step="0.05" placeholder="2.5"></div>
+        </div>
+        <div class="hint" style="margin:12px 0 0">Check your boiler's manual for its recommended range. The safety valve usually opens at 3 bar.</div>
+      </div>
+      <div class="panel">
+        <h2>Location for weather</h2>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;margin-top:10px">
+          <div class="field"><label for="s-city">City or town</label><input type="text" id="s-city" placeholder="e.g. Piraeus, Greece"></div>
+          <button class="btn-sm" onclick="detectGPS()">Use my location</button>
+        </div>
+        <div class="msg" id="loc-msg"></div>
+      </div>
+      <button class="btn" onclick="saveSettings()">Save settings</button>
+      <div class="msg" id="s-msg"></div>
+      <div class="panel" style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div><h2>Delete all readings</h2><div class="hint" style="margin:0">Deliveries and faults are kept. This cannot be undone.</div></div>
+        <button class="btn-del" style="border-color:color-mix(in srgb,var(--red) 40%,transparent);padding:10px 14px" onclick="clearAll()">Delete readings</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile navigation -->
+  <nav class="bottomnav" aria-label="Main navigation">
+    <button class="nav-btn active" data-tab="dashboard" onclick="switchTab('dashboard')"><svg><use href="#i-home"/></svg>Tank</button>
+    <button class="nav-btn" data-tab="weather" onclick="switchTab('weather')"><svg><use href="#i-weather"/></svg>Weather</button>
+    <button class="nav-add" data-tab="log" onclick="switchTab('log')" aria-label="Log a reading"><svg><use href="#i-plus"/></svg></button>
+    <button class="nav-btn" data-tab="deliveries" onclick="switchTab('deliveries')"><svg><use href="#i-truck"/></svg>Deliveries</button>
+    <button class="nav-btn" id="nav-more" onclick="toggleMore()" aria-haspopup="true"><svg><use href="#i-more"/></svg>More</button>
+  </nav>
+  <div class="sheet-scrim" onclick="toggleMore(false)"></div>
+  <div class="sheet" role="menu">
+    <button class="sheet-item" data-tab="history" onclick="switchTab('history')"><svg><use href="#i-list"/></svg>Readings</button>
+    <button class="sheet-item" data-tab="boiler" onclick="switchTab('boiler')"><svg><use href="#i-flame"/></svg>Boiler log</button>
+    <button class="sheet-item" data-tab="settings" onclick="switchTab('settings')"><svg><use href="#i-gear"/></svg>Settings</button>
+  </div>
+</div>
+
+<script type="module">
+// ── SUPABASE CONFIG ── Replace with your project values ──────────────
+const SUPABASE_URL  = 'https://ashxmwqkwjchpfnnvbbb.supabase.co';
+const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFzaHhtd3Frd2pjaHBmbm52YmJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzUyMDI1MzMsImV4cCI6MjA5MDc3ODUzM30.WfnEsTvVOkwO-vTMxGDXLTSwAeSEwaYssJ4Lw_5JrK0';
+// ─────────────────────────────────────────────────────────────────────
+
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON);
+
+const DEFAULT_SETTINGS = () => ({
+  capacity:1000, price:0.627, alertPct:25, currency:'€', city:'', lat:null, lon:null,
+  alertMode:'auto', leadDays:7, safetyPct:25, winterPct:35, shoulderPct:30, summerPct:20,
+  gaugeErr:5, baselineLpd:null,
+  pressureTarget:1.8, pressureMin:1.2, pressureMax:2.5
+});
+const DEFAULT_SG = 0.51;   // propane, kg/L, used until a delivery gives the real gravity
+const MAX_FILL   = 85;    // % — tanks should not be filled above this
+const RISK_TEMP = 5; // °C: below this, a low tank may not vaporise enough gas for the boiler
+
+let state = { settings: DEFAULT_SETTINGS(), readings: [], deliveries: [], incidents: [], pressure: [] };
+let charts = {};
+let wxCache = null;
+
+// ── AUTH ─────────────────────────────────────────────────────────────
+
+window.authSignIn = async function() {
+  const email = document.getElementById('a-email').value.trim();
+  const pass  = document.getElementById('a-pass').value;
+  setAuthMsg('Signing in…', 'var(--muted)');
+  const { error } = await supabase.auth.signInWithPassword({ email, password: pass });
+  if (error) setAuthMsg(error.message, 'var(--red)');
+};
+
+window.authRegister = async function() {
+  const email = document.getElementById('a-email').value.trim();
+  const pass  = document.getElementById('a-pass').value;
+  if (!email || !pass) { setAuthMsg('Please enter email and password.', 'var(--red)'); return; }
+  setAuthMsg('Creating account…', 'var(--muted)');
+  const { error } = await supabase.auth.signUp({
+    email, password: pass,
+    options: { emailRedirectTo: window.location.href }
+  });
+  if (error) setAuthMsg(error.message, 'var(--red)');
+  else setAuthMsg('Check your email to confirm your account.', 'var(--green)');
+};
+
+window.authSignOut = async function() {
+  await supabase.auth.signOut();
+};
+
+function setAuthMsg(msg, color) {
+  const el = document.getElementById('auth-msg');
+  el.style.color = color;
+  el.textContent = msg;
+}
+
+async function handleSignedIn(user) {
+  document.getElementById('auth-screen').style.display = 'none';
+  document.querySelector('.app').style.display = '';
+  await migrateFromLocalStorage(user.id);
+  await loadFromSupabase(user.id);
+}
+
+function handleSignedOut() {
+  document.getElementById('auth-screen').style.display = '';
+  document.querySelector('.app').style.display = 'none';
+  state = { settings: DEFAULT_SETTINGS(), readings:[], deliveries:[], incidents:[], pressure:[] };
+  wxCache = null;
+  setAuthMsg('', '');
+}
+
+// ── DATA SYNC ────────────────────────────────────────────────────────
+
+async function loadFromSupabase(uid) {
+  const { data: sData } = await supabase
+    .from('user_settings').select('*').eq('user_id', uid).maybeSingle();
+  if (sData) {
+    state.settings = {
+      capacity: +sData.capacity, price: +sData.price,
+      alertPct: +sData.alert_pct, currency: sData.currency,
+      city: sData.city || '', lat: sData.lat, lon: sData.lon,
+      alertMode: sData.alert_mode || 'auto', leadDays: +(sData.lead_days ?? 7),
+      safetyPct: +(sData.safety_pct ?? 25), winterPct: +(sData.winter_pct ?? 35),
+      shoulderPct: +(sData.shoulder_pct ?? 30), summerPct: +(sData.summer_pct ?? 20),
+      gaugeErr: +(sData.gauge_err ?? 5), baselineLpd: sData.baseline_lpd != null ? +sData.baseline_lpd : null,
+      pressureTarget: +(sData.pressure_target ?? 1.8), pressureMin: +(sData.pressure_min ?? 1.2), pressureMax: +(sData.pressure_max ?? 2.5)
+    };
+  }
+
+  const { data: rData } = await supabase
+    .from('readings').select('*').eq('user_id', uid).order('date', { ascending: true }).order('created_at', { ascending: true });
+  if (rData) {
+    state.readings = rData.map(r => ({
+      id: r.id,
+      date: r.date,
+      level: +r.level,
+      price: r.price != null ? +r.price : null,
+      note: r.note || ''
+    }));
+  }
+
+  const { data: dData } = await supabase
+    .from('deliveries').select('*').eq('user_id', uid).order('date', { ascending: true });
+  if (dData) state.deliveries = dData.map(mapDelivery);
+
+  const { data: iData } = await supabase
+    .from('incidents').select('*').eq('user_id', uid).order('date', { ascending: true });
+  if (iData) state.incidents = iData.map(mapIncident);
+
+  const { data: pData } = await supabase
+    .from('pressure_logs').select('*').eq('user_id', uid).order('date', { ascending: true }).order('created_at', { ascending: true });
+  if (pData) state.pressure = pData.map(mapPressure);
+
+  hydrateSettingsForm();
+  document.getElementById('p-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('d-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('i-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
+  const email = (await supabase.auth.getUser()).data.user?.email || '';
+  document.getElementById('app-sub').textContent = email;
+  document.getElementById('app-sub-side').textContent = email;
+  render();
+  if (state.settings.lat) fetchWeather(state.settings.lat, state.settings.lon, state.settings.city || 'your location');
+}
+
+function hydrateSettingsForm() {
+  document.getElementById('s-cap').value   = state.settings.capacity;
+  document.getElementById('s-price').value = state.settings.price;
+  document.getElementById('s-alert').value = state.settings.alertPct;
+  document.getElementById('s-cur').value   = state.settings.currency;
+  document.getElementById('s-city').value  = state.settings.city || '';
+  document.getElementById('s-mode').value     = state.settings.alertMode;
+  document.getElementById('s-lead').value     = state.settings.leadDays;
+  document.getElementById('s-safety').value   = state.settings.safetyPct;
+  document.getElementById('s-winter').value   = state.settings.winterPct;
+  document.getElementById('s-shoulder').value = state.settings.shoulderPct;
+  document.getElementById('s-summer').value   = state.settings.summerPct;
+  document.getElementById('s-gauge').value    = state.settings.gaugeErr;
+  document.getElementById('s-baseline').value = state.settings.baselineLpd ?? '';
+  document.getElementById('s-ptarget').value  = state.settings.pressureTarget;
+  document.getElementById('s-pmin').value     = state.settings.pressureMin;
+  document.getElementById('s-pmax').value     = state.settings.pressureMax;
+  toggleAlertFields();
+}
+
+window.toggleAlertFields = function() {
+  const mode = document.getElementById('s-mode').value;
+  document.querySelectorAll('[data-mode]').forEach(el => el.style.display = el.dataset.mode===mode ? '' : 'none');
+  document.getElementById('alert-hint').textContent = {
+    auto: 'Order when the tank reaches the safety floor plus the gas you will use while waiting for delivery. Falls back to the seasonal levels until there are enough readings.',
+    seasonal: 'Order earlier in winter, when use is high and a low, cold tank may not supply the boiler reliably.',
+    fixed: 'One order level all year round.'
+  }[mode];
+};
+
+async function migrateFromLocalStorage(uid) {
+  const raw = localStorage.getItem('lpg-v2');
+  if (!raw) return;
+  let local;
+  try { local = JSON.parse(raw); } catch(e) { return; }
+  const count = local.readings?.length || 0;
+  const confirmed = confirm(
+    `Found ${count} reading(s) saved locally from before you signed in.\n\nImport this data into your account?`
+  );
+  if (!confirmed) { localStorage.removeItem('lpg-v2'); return; }
+  if (local.settings) {
+    await supabase.from('user_settings').upsert({
+      user_id: uid,
+      capacity:  local.settings.capacity,
+      price:     local.settings.price,
+      alert_pct: local.settings.alertPct,
+      currency:  local.settings.currency,
+      city:      local.settings.city,
+      lat:       local.settings.lat,
+      lon:       local.settings.lon,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'user_id' });
+  }
+  if (count) {
+    const rows = local.readings.map(r => ({
+      user_id: uid, date: r.date, level: r.level,
+      price: r.price || null, note: r.note || null
+    }));
+    await supabase.from('readings').insert(rows);
+  }
+  localStorage.removeItem('lpg-v2');
+}
+
+// ── TAB NAVIGATION ───────────────────────────────────────────────────
+
+window.toggleMore = function(open) {
+  const on = open ?? !document.body.classList.contains('sheet-open');
+  document.body.classList.toggle('sheet-open', on);
+};
+
+window.switchTab = function(name) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.toggle('active', el.id === 'tab-'+name));
+  document.querySelectorAll('[data-tab]').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
+  document.getElementById('nav-more').classList.toggle('active', ['history','boiler','settings'].includes(name));
+  toggleMore(false);
+  window.scrollTo({ top: 0 });
+  if (name==='dashboard') renderMainChart();
+  if (name==='history')   renderHistory();
+  if (name==='weather')   { renderCorrChart(); renderWxPeriods(); renderForecast(); }
+  if (name==='deliveries') renderDeliveries();
+  if (name==='boiler')    { prefillIncident(); renderIncidents(); renderPressure(); }
+};
+
+// ── DATA MUTATIONS ───────────────────────────────────────────────────
+
+window.logReading = async function() {
+  const date  = document.getElementById('f-date').value;
+  const level = parseFloat(document.getElementById('f-level').value);
+  const price = parseFloat(document.getElementById('f-price').value) || null;
+  const note  = document.getElementById('f-note').value.trim();
+  const msg   = document.getElementById('log-msg');
+  if (!date || isNaN(level) || level < 0 || level > 100) {
+    msg.style.color = 'var(--red-ink)'; msg.textContent = 'Please enter a valid date and level (0–100).'; return;
+  }
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('readings').insert({
+    user_id: uid, date, level, price, note: note || null
+  }).select().single();
+  if (error) { msg.style.color = 'var(--red-ink)'; msg.textContent = error.message; return; }
+  state.readings.push({ id: data.id, date, level, price, note });
+  state.readings.sort((a, b) => a.date.localeCompare(b.date));
+  document.getElementById('f-level').value = '';
+  document.getElementById('f-price').value = '';
+  document.getElementById('f-note').value  = '';
+  msg.style.color = 'var(--green-ink)'; msg.textContent = 'Reading saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  render();
+};
+
+const numOrNull = v => v == null || v === '' ? null : +v;
+function mapDelivery(r) {
+  return { id:r.id, date:r.date, litres:+r.litres, litres15:numOrNull(r.litres_15c), kg:numOrNull(r.kg),
+           sg:numOrNull(r.specific_gravity), net:numOrNull(r.net_amount), vat:numOrNull(r.vat), total:numOrNull(r.total),
+           supplier:r.supplier || '', before:numOrNull(r.level_before), after:numOrNull(r.level_after), note:r.note || '' };
+}
+
+function readDeliveryForm() {
+  const v = id => { const x = parseFloat(document.getElementById(id).value); return isNaN(x) ? null : x; };
+  return { date: document.getElementById('d-date').value, supplier: document.getElementById('d-supplier').value.trim(),
+           litres:v('d-litres'), litres15:v('d-l15'), kg:v('d-kg'), sg:v('d-sg'), net:v('d-net'), vat:v('d-vat'),
+           total:v('d-total'), before:v('d-before'), after:v('d-after'), note: document.getElementById('d-note').value.trim() };
+}
+
+// Fill in what can be derived from the other invoice figures.
+function completeDelivery(d) {
+  const o = { ...d };
+  if (o.total == null && o.net != null && o.vat != null) o.total = +(o.net + o.vat).toFixed(2);
+  const volForMass = o.litres15 ?? o.litres;
+  if (o.sg == null && o.kg != null && volForMass) o.sg = +(o.kg / volForMass).toFixed(4);
+  if (o.kg == null && o.sg != null && volForMass) o.kg = +(o.sg * volForMass).toFixed(1);
+  return o;
+}
+
+function deliveryUnitPrices(d) {
+  return { perL: d.total != null && d.litres ? d.total / d.litres : null,
+           perKg: d.total != null && d.kg ? d.total / d.kg : null };
+}
+
+window.previewDelivery = function() {
+  const d = completeDelivery(readDeliveryForm());
+  const cur = state.settings.currency, el = document.getElementById('d-preview');
+  const parts = [];
+  const { perL, perKg } = deliveryUnitPrices(d);
+  if (perL)  parts.push(`${cur}${perL.toFixed(3)}/L`);
+  if (perKg) parts.push(`${cur}${perKg.toFixed(3)}/kg`);
+  if (d.sg && !document.getElementById('d-sg').value) parts.push(`SG ${d.sg.toFixed(3)}`);
+  let html = parts.length ? `<div class="hint" style="margin:0">Works out at ${parts.join(', ')} including VAT.</div>` : '';
+  if (d.after != null && d.after > MAX_FILL)
+    html += `<div class="alert a-warn" style="margin-top:10px"><div class="dot"></div><div>Filled to ${d.after}%, above the ${MAX_FILL}% maximum. The tank needs room for the liquid to expand as it warms.</div></div>`;
+  el.innerHTML = html;
+};
+
+window.logDelivery = async function() {
+  const d = completeDelivery(readDeliveryForm());
+  const msg = document.getElementById('d-msg');
+  const bad = t => { msg.style.color = 'var(--red-ink)'; msg.textContent = t; };
+  if (!d.date || !d.litres || d.litres <= 0) return bad('Please enter the date and litres delivered.');
+  if ([d.before, d.after].some(x => x != null && (x < 0 || x > 100))) return bad('Gauge levels must be 0–100.');
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('deliveries').insert({
+    user_id: uid, date: d.date, litres: d.litres, litres_15c: d.litres15, kg: d.kg, specific_gravity: d.sg,
+    net_amount: d.net, vat: d.vat, total: d.total, supplier: d.supplier || null,
+    level_before: d.before, level_after: d.after, note: d.note || null
+  }).select().single();
+  if (error) return bad(error.message);
+  state.deliveries.push(mapDelivery(data));
+  state.deliveries.sort((a, b) => a.date.localeCompare(b.date));
+
+  if (document.getElementById('d-asreadings').checked) {
+    const { perL } = deliveryUnitPrices(d);
+    const rows = [];
+    if (d.before != null) rows.push({ user_id: uid, date: d.date, level: d.before, note: 'Before delivery' });
+    if (d.after  != null) rows.push({ user_id: uid, date: d.date, level: d.after, price: perL ? +perL.toFixed(4) : null, note: 'After delivery' });
+    // Insert one at a time so created_at orders "before" ahead of "after" on the same date.
+    for (const row of rows) {
+      const { data: r, error: rErr } = await supabase.from('readings').insert(row).select().single();
+      if (rErr) return bad('Delivery saved, but the readings failed: ' + rErr.message);
+      state.readings.push({ id:r.id, date:r.date, level:+r.level, price:r.price!=null?+r.price:null, note:r.note||'' });
+    }
+    state.readings.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  ['d-supplier','d-litres','d-l15','d-kg','d-sg','d-net','d-vat','d-total','d-before','d-after','d-note'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('d-preview').innerHTML = '';
+  msg.style.color = 'var(--green-ink)'; msg.textContent = 'Delivery saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  render(); renderDeliveries();
+};
+
+window.deleteDelivery = async function(id) {
+  if (!confirm('Delete this delivery? Readings saved with it are kept.')) return;
+  await supabase.from('deliveries').delete().eq('id', id);
+  state.deliveries = state.deliveries.filter(d => d.id !== id);
+  render(); renderDeliveries();
+};
+
+function mapIncident(r) {
+  return { id:r.id, date:r.date, code:r.code || '', level:numOrNull(r.level), temp:numOrNull(r.outside_temp), action:r.action || '' };
+}
+
+// Best guess of the tank level on a date: simulated from the last reading before it
+// when the weather model is available, else that reading as-is.
+function levelOn(date) {
+  const prev = [...state.readings].reverse().find(r => r.date <= date);
+  if (!prev) return null;
+  const model = getHeatModel();
+  if (!model || prev.date === date) return prev.level;
+  const pt = simulateTank(prev.date, prev.level / 100 * state.settings.capacity, model, Math.ceil(dayDiff(prev.date, date)) + 1)
+    .find(d => d.date === date);
+  return pt ? Math.max(0, Math.round(pt.L / state.settings.capacity * 100)) : prev.level;
+}
+
+window.prefillIncident = function() {
+  const date = document.getElementById('i-date').value;
+  if (!date) return;
+  const lvl = levelOn(date);
+  document.getElementById('i-level').value = lvl != null ? lvl : '';
+  let lo = null;
+  if (wxCache) {
+    const i = wxCache.daily.time.indexOf(date);
+    if (i >= 0) lo = wxCache.daily.temperature_2m_min[i];
+  }
+  document.getElementById('i-temp').value = lo != null ? lo.toFixed(1) : '';
+};
+
+window.logIncident = async function() {
+  const v = id => { const x = parseFloat(document.getElementById(id).value); return isNaN(x) ? null : x; };
+  const date = document.getElementById('i-date').value, code = document.getElementById('i-code').value.trim();
+  const action = document.getElementById('i-action').value.trim(), level = v('i-level'), temp = v('i-temp');
+  const msg = document.getElementById('i-msg');
+  const bad = t => { msg.style.color = 'var(--red-ink)'; msg.textContent = t; };
+  if (!date || (!code && !action)) return bad('Please enter a date and an error code or what happened.');
+  if (level != null && (level < 0 || level > 100)) return bad('Tank level must be 0–100.');
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('incidents').insert({
+    user_id: uid, date, code: code || null, level, outside_temp: temp, action: action || null
+  }).select().single();
+  if (error) return bad(error.message);
+  state.incidents.push(mapIncident(data));
+  state.incidents.sort((a, b) => a.date.localeCompare(b.date));
+  ['i-code','i-action'].forEach(id => document.getElementById(id).value = '');
+  msg.style.color = 'var(--green-ink)'; msg.textContent = 'Incident saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  renderIncidents();
+};
+
+window.deleteIncident = async function(id) {
+  if (!confirm('Delete this incident?')) return;
+  await supabase.from('incidents').delete().eq('id', id);
+  state.incidents = state.incidents.filter(i => i.id !== id);
+  renderIncidents();
+};
+
+function mapPressure(r) {
+  return { id:r.id, date:r.date, bar:+r.bar, refilledTo:numOrNull(r.refilled_to), hot:!!r.system_hot, note:r.note || '' };
+}
+
+window.togglePressureRefill = function() {
+  const on = document.getElementById('p-refill').checked;
+  document.getElementById('p-after-field').style.display = on ? '' : 'none';
+  document.getElementById('p-bar-label').textContent = on ? 'Pressure before top-up (bar)' : 'Pressure (bar)';
+  if (on && !document.getElementById('p-after').value) document.getElementById('p-after').value = state.settings.pressureTarget;
+};
+
+window.logPressure = async function() {
+  const v = id => { const x = parseFloat(document.getElementById(id).value); return isNaN(x) ? null : x; };
+  const date = document.getElementById('p-date').value, bar = v('p-bar');
+  const refill = document.getElementById('p-refill').checked, after = refill ? v('p-after') : null;
+  const hot = document.getElementById('p-hot').value === 'hot', note = document.getElementById('p-note').value.trim();
+  const msg = document.getElementById('p-msg');
+  const bad = t => { msg.style.color = 'var(--red-ink)'; msg.textContent = t; };
+  if (!date || bar == null || bar < 0 || bar > 6) return bad('Please enter a date and a pressure between 0 and 6 bar.');
+  if (refill && (after == null || after < 0 || after > 6)) return bad('Please enter the pressure you topped up to (0–6 bar).');
+  if (refill && after <= bar) return bad('The topped-up pressure should be higher than the pressure before.');
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { data, error } = await supabase.from('pressure_logs').insert({
+    user_id: uid, date, bar, refilled_to: after, system_hot: hot, note: note || null
+  }).select().single();
+  if (error) return bad(error.message);
+  state.pressure.push(mapPressure(data));
+  state.pressure.sort((a, b) => a.date.localeCompare(b.date)); // stable: same-day entries keep entry order
+  ['p-bar','p-after','p-note'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('p-refill').checked = false; togglePressureRefill();
+  msg.style.color = 'var(--green-ink)'; msg.textContent = refill ? 'Top-up saved!' : 'Pressure saved!';
+  setTimeout(() => msg.textContent = '', 2500);
+  renderPressure(); renderPressureCard(); renderIncidents();
+};
+
+window.deletePressure = async function(id) {
+  if (!confirm('Delete this pressure entry?')) return;
+  await supabase.from('pressure_logs').delete().eq('id', id);
+  state.pressure = state.pressure.filter(p => p.id !== id);
+  renderPressure(); renderPressureCard(); renderIncidents();
+};
+
+window.deleteReading = async function(id) {
+  await supabase.from('readings').delete().eq('id', id);
+  state.readings = state.readings.filter(r => r.id !== id);
+  render(); renderHistory();
+};
+
+window.saveSettings = async function() {
+  const m = document.getElementById('s-msg');
+  const pnum = (id, def) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? def : v; };
+  const pTarget = pnum('s-ptarget', 1.8), pMin = pnum('s-pmin', 1.2), pMax = pnum('s-pmax', 2.5);
+  if (!(pMin < pTarget && pTarget < pMax)) {
+    m.style.color = 'var(--red-ink)'; m.textContent = 'Pressure levels must go top-up level < target < too high.'; return;
+  }
+  state.settings.pressureTarget = pTarget; state.settings.pressureMin = pMin; state.settings.pressureMax = pMax;
+  state.settings.capacity = parseFloat(document.getElementById('s-cap').value)   || 1000;
+  state.settings.price    = parseFloat(document.getElementById('s-price').value)  || 0.627;
+  state.settings.alertPct = parseFloat(document.getElementById('s-alert').value)  || 25;
+  const num = (id, def) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? def : v; };
+  state.settings.alertMode   = document.getElementById('s-mode').value;
+  state.settings.leadDays    = num('s-lead', 7);
+  state.settings.safetyPct   = num('s-safety', 25);
+  state.settings.winterPct   = num('s-winter', 35);
+  state.settings.shoulderPct = num('s-shoulder', 30);
+  state.settings.summerPct   = num('s-summer', 20);
+  state.settings.gaugeErr    = num('s-gauge', 5);
+  state.settings.baselineLpd = num('s-baseline', null);
+  state.settings.currency = document.getElementById('s-cur').value || '€';
+  const city = document.getElementById('s-city').value.trim();
+  if (city && city !== state.settings.city) { state.settings.city = city; geocodeCity(city); }
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const { error } = await supabase.from('user_settings').upsert({
+    user_id:    uid,
+    capacity:   state.settings.capacity,
+    price:      state.settings.price,
+    alert_pct:  state.settings.alertPct,
+    alert_mode: state.settings.alertMode,
+    lead_days:  state.settings.leadDays,
+    safety_pct: state.settings.safetyPct,
+    winter_pct: state.settings.winterPct,
+    shoulder_pct: state.settings.shoulderPct,
+    summer_pct: state.settings.summerPct,
+    gauge_err:  state.settings.gaugeErr,
+    baseline_lpd: state.settings.baselineLpd,
+    pressure_target: state.settings.pressureTarget,
+    pressure_min: state.settings.pressureMin,
+    pressure_max: state.settings.pressureMax,
+    currency:   state.settings.currency,
+    city:       state.settings.city,
+    lat:        state.settings.lat,
+    lon:        state.settings.lon,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'user_id' });
+  render();
+  if (error) { m.style.color = 'var(--red-ink)'; m.textContent = 'Could not save settings: ' + error.message; return; }
+  m.style.color = 'var(--green-ink)'; m.textContent = 'Settings saved!';
+  setTimeout(() => m.textContent = '', 2500);
+};
+
+window.clearAll = async function() {
+  if (!confirm('Delete all readings? Cannot be undone.')) return;
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  await supabase.from('readings').delete().eq('user_id', uid);
+  state.readings = [];
+  render(); renderHistory();
+};
+
+// ── LOCATION ─────────────────────────────────────────────────────────
+
+window.detectGPS = function() {
+  const m = document.getElementById('loc-msg');
+  m.style.color = 'var(--muted)'; m.textContent = 'Detecting location…';
+  if (!navigator.geolocation) { m.textContent = 'GPS not available in this browser.'; return; }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    state.settings.lat = parseFloat(pos.coords.latitude.toFixed(4));
+    state.settings.lon = parseFloat(pos.coords.longitude.toFixed(4));
+    m.style.color = 'var(--green-ink)'; m.textContent = 'Got location: '+state.settings.lat+', '+state.settings.lon;
+    fetchWeather(state.settings.lat, state.settings.lon, state.settings.city || 'your location');
+  }, () => { m.style.color = 'var(--red-ink)'; m.textContent = 'Could not get GPS. Try typing your city instead.'; });
+};
+
+async function geocodeCity(city) {
+  const m = document.getElementById('loc-msg');
+  m.style.color = 'var(--muted)'; m.textContent = 'Finding '+city+'…';
+  try {
+    const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?name='+encodeURIComponent(city)+'&count=1&language=en&format=json');
+    const d = await r.json();
+    if (d.results && d.results.length) {
+      const loc = d.results[0];
+      state.settings.lat  = parseFloat(loc.latitude.toFixed(4));
+      state.settings.lon  = parseFloat(loc.longitude.toFixed(4));
+      state.settings.city = loc.name + (loc.country ? ', '+loc.country : '');
+      document.getElementById('s-city').value = state.settings.city;
+      m.style.color = 'var(--green-ink)'; m.textContent = 'Found: '+state.settings.city+' ('+state.settings.lat+', '+state.settings.lon+')';
+      fetchWeather(state.settings.lat, state.settings.lon, state.settings.city);
+    } else { m.style.color = 'var(--red-ink)'; m.textContent = 'City not found. Try a different spelling.'; }
+  } catch(e) { m.style.color = 'var(--red-ink)'; m.textContent = 'Could not geocode. Check your connection.'; }
+}
+
+// ── WEATHER ──────────────────────────────────────────────────────────
+
+async function fetchWeather(lat, lon, name) {
+  document.getElementById('wx-loc').textContent = name;
+  document.getElementById('wx-now').innerHTML = emptyMsg('Loading the weather…');
+  try {
+    // The archive API covers full history but lags ~5 days, so the last week
+    // (plus current conditions) comes from the forecast API.
+    const isoDay = offset => new Date(Date.now() + offset*86400000).toISOString().split('T')[0];
+    const today = isoDay(0), recentStart = isoDay(-6), archiveEnd = isoDay(-7), fcEnd = isoDay(15);
+    // Three years back as well, to build typical (normal) HDD per calendar day for forecasts.
+    const normalsStart = isoDay(-3*365 - 7);
+    const first = state.readings.length ? state.readings[0].date : today;
+    const start = first < normalsStart ? first : normalsStart;
+    const getJson = async url => {
+      const r = await fetch(url);
+      const j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.reason || ('HTTP '+r.status));
+      return j;
+    };
+    const loc = 'latitude='+lat+'&longitude='+lon+'&daily=temperature_2m_max,temperature_2m_min&timezone=auto';
+    const fStart = start > recentStart ? start : recentStart;
+    const [arch, fc] = await Promise.all([
+      start <= archiveEnd
+        ? getJson('https://archive-api.open-meteo.com/v1/archive?'+loc+'&start_date='+start+'&end_date='+archiveEnd)
+        : null,
+      getJson('https://api.open-meteo.com/v1/forecast?'+loc+'&current=temperature_2m,weather_code&start_date='+fStart+'&end_date='+fcEnd)
+    ]);
+    const parts = [arch?.daily, fc.daily].filter(Boolean);
+    const all = {
+      time: parts.flatMap(p => p.time),
+      max:  parts.flatMap(p => p.temperature_2m_max),
+      min:  parts.flatMap(p => p.temperature_2m_min)
+    };
+    // Location-local "today" as reported by the API (fc.current.time is local).
+    const localToday = (fc.current?.time || today).slice(0, 10);
+    const pick = keep => {
+      const idx = all.time.map((t, i) => i).filter(i => keep(all.time[i]));
+      return { time: idx.map(i => all.time[i]), temperature_2m_max: idx.map(i => all.max[i]), temperature_2m_min: idx.map(i => all.min[i]) };
+    };
+    const hdd = (hi, lo) => hi == null || lo == null ? null : Math.max(0, 18 - (hi + lo) / 2);
+    const hddByDate = {}, byDay = {};
+    all.time.forEach((t, i) => {
+      const h = hdd(all.max[i], all.min[i]);
+      if (h == null) return;
+      hddByDate[t] = h;
+      if (t <= archiveEnd) (byDay[t.slice(5)] ||= []).push(h);
+    });
+    const normals = {};
+    Object.entries(byDay).forEach(([md, v]) => normals[md] = v.reduce((a, b) => a + b, 0) / v.length);
+    if (!normals['02-29'] && normals['02-28'] != null) normals['02-29'] = normals['02-28'];
+    const d = {
+      current: fc.current,
+      today: localToday,
+      hddByDate, normals,
+      daily:    pick(t => t <= localToday),  // observed, up to and including today
+      forecast: pick(t => t >  localToday)   // next ~15 days
+    };
+    wxCache = d;
+    renderCurrentWeather(d);
+    renderCorrChart();
+    renderWxPeriods();
+    renderForecast();
+    render();
+  } catch(e) {
+    console.error(e);
+    document.getElementById('wx-now').innerHTML = '<div class="empty bad-text">Couldn’t load the weather. Check your connection, or the town in Settings.</div>';
+  }
+}
+
+function renderCurrentWeather(d) {
+  const t = d.current.temperature_2m;
+  const hdd = Math.max(0, 18-t);
+  const tCol = t < RISK_TEMP ? 'var(--blue)' : 'var(--ink)';
+  const hddCol = hdd > 10 ? 'var(--red)' : hdd > 5 ? 'var(--amber-ink)' : 'var(--green-ink)';
+  const daily = d.daily, lastI = Math.max(0, daily.time.lastIndexOf(d.today));
+  const hi = daily.temperature_2m_max[lastI], lo = daily.temperature_2m_min[lastI];
+  document.getElementById('wx-now').innerHTML = `
+    <div class="wx-pair">
+      <div class="wx-big"><div class="wx-big-lbl">Temperature</div><div class="wx-big-val" style="color:${tCol}">${t.toFixed(1)}°</div><div class="wx-big-sub">Low ${lo.toFixed(1)}°, high ${hi.toFixed(1)}°</div></div>
+      <div class="wx-big"><div class="wx-big-lbl">Heating degree days</div><div class="wx-big-val" style="color:${hddCol}">${hdd.toFixed(1)}</div><div class="wx-big-sub">Degrees below 18°C</div></div>
+    </div>
+    <div class="hint" style="margin:0">A day averaging 4°C counts as 14 heating degree days. The higher the number, the more gas the house needs.</div>`;
+}
+
+// ── CALCULATIONS ─────────────────────────────────────────────────────
+
+const dayDiff = (a, b) => (new Date(b) - new Date(a)) / 86400000;
+// Litres of uncertainty in the difference between two gauge readings.
+const pairErrL = () => Math.SQRT2 * state.settings.gaugeErr / 100 * state.settings.capacity;
+
+// Runs of readings between refills. A rise of more than twice the gauge error is a refill;
+// smaller rises are gauge noise and stay in the run so the totals still add up.
+function getChains() {
+  const { readings, settings } = state;
+  const chains = []; let cur = [];
+  readings.forEach((r, i) => {
+    const prev = readings[i-1];
+    if (prev && r.level - prev.level > 2*settings.gaugeErr) { if (cur.length) chains.push(cur); cur = []; }
+    cur.push(r);
+  });
+  if (cur.length) chains.push(cur);
+  return chains;
+}
+
+// Consumption periods. Readings close together are merged until the period is long enough
+// that gauge error is small relative to the gas used, so near-identical readings can't
+// produce a spike. The leftover at the end of a run is kept but flagged low-confidence.
+const MAX_REL_ERR = 0.35, MAX_MERGE_DAYS = 21;
+function getPeriods() {
+  const cap = state.settings.capacity, errL = pairErrL();
+  const out = [];
+  getChains().forEach(ch => {
+    let start = 0;
+    for (let j = 1; j < ch.length; j++) {
+      const days = dayDiff(ch[start].date, ch[j].date);
+      if (days <= 0) continue;
+      const usedL = (ch[start].level - ch[j].level) / 100 * cap;
+      const reliable = (usedL > 0 && errL / usedL <= MAX_REL_ERR) || days >= MAX_MERGE_DAYS;
+      if (reliable || j === ch.length - 1) {
+        out.push({ start:ch[start].date, end:ch[j].date, days, usedL, dailyL:usedL/days, errL:errL/days, lowConfidence:!reliable });
+        start = j;
+      }
+    }
+  });
+  return out;
+}
+
+function wxForPeriod(start, end) {
+  if (!wxCache || !wxCache.daily) return null;
+  const { time, temperature_2m_max:hi, temperature_2m_min:lo } = wxCache.daily;
+  let temps = [], hdds = [];
+  time.forEach((d, i) => {
+    if (d >= start && d <= end && hi[i] != null && lo[i] != null) { const avg = (hi[i]+lo[i])/2; temps.push(avg); hdds.push(Math.max(0, 18-avg)); }
+  });
+  if (!temps.length) return null;
+  const mean = a => a.reduce((s, v) => s+v, 0) / a.length;
+  const lastI = Math.max(0, ...time.map((d, i) => d <= end ? i : -1));
+  return { avgTemp:mean(temps), avgHDD:mean(hdds), lastHi:hi[lastI], lastLo:lo[lastI] };
+}
+
+// Latest known price per litre incl. VAT: the most recent of delivery invoices and
+// prices entered with readings, falling back to the default in Settings.
+function getPrice() {
+  const c = [
+    ...state.readings.filter(r => r.price).map(r => ({ date:r.date, p:r.price, rank:0 })),
+    ...state.deliveries.map(d => ({ date:d.date, p:deliveryUnitPrices(d).perL, rank:1 })).filter(x => x.p)
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank);
+  return c.length ? c[c.length-1].p : state.settings.price;
+}
+
+// Specific gravity (kg/L) from the latest invoice that has it, else propane's.
+function getDensity() {
+  const d = [...state.deliveries].reverse().find(d => d.sg);
+  return d ? d.sg : DEFAULT_SG;
+}
+
+// Compare the gauge's rise across a delivery with the litres actually delivered.
+function gaugeCheck(d) {
+  let before = d.before, after = d.after, inferred = false;
+  const near = r => Math.abs(new Date(r.date) - new Date(d.date)) <= 3*86400000;
+  if (before == null) {
+    const r = [...state.readings].reverse().find(r => r.date < d.date && near(r));
+    if (r) { before = r.level; inferred = true; }
+  }
+  if (after == null && before != null) {
+    const r = state.readings.find(r => r.date >= d.date && near(r) && r.level > before);
+    if (r) { after = r.level; inferred = true; }
+  }
+  if (before == null || after == null) return null;
+  const expected = d.litres / state.settings.capacity * 100;
+  const shown = after - before;
+  return { before, after, expected, shown, diff: shown - expected, inferred,
+           impliedCapacity: shown > 0 ? d.litres / (shown / 100) : null };
+}
+
+const KWH_PER_KG = 12.8;     // net calorific value of LPG
+const DEFAULT_BASELINE = 3;  // L/day for hot water and cooking, until measured
+const RECENT_DAYS = 14;
+
+// Convert a litres-per-day figure into the other units.
+function perDay(L) {
+  const kg = L * getDensity();
+  return { L, kg, kWh: kg * KWH_PER_KG, cost: L * getPrice() };
+}
+
+// Non-heating use: set in Settings, else measured over warm periods (no heating
+// degree days), else an assumed default.
+function getBaseline() {
+  const st = state.settings;
+  if (st.baselineLpd != null) return { L: st.baselineLpd, how: 'set in Settings' };
+  if (wxCache) {
+    const warm = getPeriods().filter(p => { const wx = wxForPeriod(p.start, p.end); return wx && wx.avgHDD < 1; });
+    const days = warm.reduce((t, p) => t + p.days, 0);
+    if (days >= 14) return { L: Math.max(0, warm.reduce((t, p) => t + p.usedL, 0) / days), how: `measured over ${Math.round(days)} warm days` };
+  }
+  const fit = wxCache ? fitHeat() : null;
+  if (fit && fit.r2 >= 0.5) return { L: fit.base, how: 'estimated from use vs heating degree days' };
+  return { L: DEFAULT_BASELINE, how: 'assumed until there are warm-weather readings' };
+}
+
+function getStats() {
+  const { readings, settings: { capacity } } = state;
+  if (!readings.length) return null;
+  const latest = readings[readings.length-1];
+  const latestL = Math.round(latest.level / 100 * capacity);
+  const errL = pairErrL();
+  const chains = getChains().filter(ch => dayDiff(ch[0].date, ch[ch.length-1].date) > 0);
+
+  // All-time average: each refill-to-refill run telescopes to first minus last reading.
+  let used = 0, days = 0;
+  chains.forEach(ch => { used += (ch[0].level - ch[ch.length-1].level) / 100 * capacity; days += dayDiff(ch[0].date, ch[ch.length-1].date); });
+  const overall = days > 0 ? { L: used / days, err: Math.sqrt(chains.length) * errL / days, days } : null;
+
+  // Current rate: the latest run, over at least RECENT_DAYS where possible.
+  let recent = null;
+  const ch = [...chains].reverse().find(c => dayDiff(c[0].date, c[c.length-1].date) >= 3);
+  if (ch) {
+    const end = ch[ch.length-1];
+    const from = [...ch].reverse().find(r => dayDiff(r.date, end.date) >= RECENT_DAYS) || ch[0];
+    const d = dayDiff(from.date, end.date);
+    recent = { L: (from.level - end.level) / 100 * capacity / d, err: errL / d, days: d, from: from.date, to: end.date };
+  }
+  const rate = recent || overall;
+  const dailyL = rate ? Math.max(0, rate.L) : null;
+  const dailyCost = dailyL != null ? dailyL * getPrice() : null;
+  const daysLeft  = dailyL ? Math.round(latestL / dailyL) : null;
+  const daysRange = dailyL ? [Math.round(latestL / (dailyL + rate.err)), rate.err < dailyL ? Math.round(latestL / (dailyL - rate.err)) : null] : null;
+  const emptyDate = daysLeft ? new Date(new Date(latest.date).getTime() + daysLeft*86400000) : null;
+  return { latestPct:latest.level, latestL, dailyL, dailyErr: rate?.err ?? null, recent, overall,
+           dailyCost, daysLeft, daysRange, emptyDate,
+           monthly: dailyCost != null ? dailyCost*30.44 : null,
+           annual:  overall ? Math.max(0, overall.L) * getPrice() * 365.25 : null };
+}
+
+// ── WEATHER-ADJUSTED MODEL ───────────────────────────────────────────
+// Daily use = baseline + k × HDD, where k is litres per heating degree day.
+
+const BOILER_EFF = 0.9; // assumed seasonal boiler efficiency for the heat-loss figure
+
+// Reliable periods paired with their average HDD.
+function weatherPoints(periods = getPeriods()) {
+  return periods.filter(p => !p.lowConfidence).map(p => ({ p, wx: wxForPeriod(p.start, p.end) }))
+    .filter(x => x.wx).map(x => ({ x: x.wx.avgHDD, y: x.p.dailyL, w: x.p.days, p: x.p }));
+}
+
+// Two-parameter weighted fit (intercept = baseline). Needs a spread of temperatures.
+function fitHeat(pts = weatherPoints()) {
+  if (pts.length < 3) return null;
+  const W = pts.reduce((t, q) => t + q.w, 0);
+  const mx = pts.reduce((t, q) => t + q.w*q.x, 0) / W, my = pts.reduce((t, q) => t + q.w*q.y, 0) / W;
+  const sxx = pts.reduce((t, q) => t + q.w*(q.x-mx)**2, 0), sxy = pts.reduce((t, q) => t + q.w*(q.x-mx)*(q.y-my), 0);
+  const syy = pts.reduce((t, q) => t + q.w*(q.y-my)**2, 0);
+  if (sxx / W < 4) return null;                      // HDD spread under ~2 — can't separate baseline
+  const k = sxy / sxx, base = my - k * mx;
+  if (k <= 0 || base < 0) return null;
+  return { k, base, r2: syy ? sxy*sxy/(sxx*syy) : 0 };
+}
+
+// Litres per HDD with the baseline held fixed (more robust with few periods).
+function fitK(pts, base) {
+  const sx = pts.reduce((t, q) => t + q.w*q.x*q.x, 0);
+  if (!sx) return null;
+  const k = pts.reduce((t, q) => t + q.w*q.x*(q.y - base), 0) / sx;
+  return k > 0 ? k : null;
+}
+
+function getHeatModel() {
+  if (!wxCache) return null;
+  const pts = weatherPoints();
+  const heatPts = pts.filter(q => q.x >= 1);
+  if (pts.length < 2 || !heatPts.length) return null;  // one period is too little to forecast from
+  const base = getBaseline().L;
+  const k = fitK(pts, base);
+  if (!k) return null;
+  const fit = fitHeat(pts);
+  return { base, k, n: pts.length, r2: fit?.r2 ?? null };
+}
+
+// HDD for any date: observed, forecast, or the 3-year normal for that calendar day.
+function hddOn(dateStr) {
+  const h = wxCache?.hddByDate[dateStr];
+  if (h != null) return { h, src: dateStr <= wxCache.today ? 'observed' : 'forecast' };
+  const n = wxCache?.normals[dateStr.slice(5)];
+  return n != null ? { h: n, src: 'normal' } : null;
+}
+const addDays = (dateStr, n) => { const d = new Date(dateStr + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+// Step the tank forward day by day from a known level. Each day's use comes from that day's HDD.
+function simulateTank(fromDate, fromL, model, maxDays = 400) {
+  const out = [{ date: fromDate, L: fromL }];
+  let L = fromL, date = fromDate;
+  for (let i = 0; i < maxDays && L > 0; i++) {
+    date = addDays(date, 1);
+    const h = hddOn(date);
+    L -= model.base + model.k * (h ? h.h : 0);
+    out.push({ date, L, src: h?.src });
+  }
+  return out;
+}
+
+// Weather-adjusted forecast from the latest reading.
+function getForecast() {
+  const model = getHeatModel();
+  const latest = state.readings[state.readings.length-1];
+  if (!model || !latest) return null;
+  const st = state.settings, cap = st.capacity;
+  const series = simulateTank(latest.date, latest.level / 100 * cap, model);
+  const firstAt = L => series.find(d => d.L <= L)?.date || null;
+  const today = wxCache.today;
+  const nowPt = series.find(d => d.date === today) || (latest.date >= today ? series[0] : null);
+  const refillBy = firstAt(st.safetyPct / 100 * cap);
+  return { model, series, refillBy, orderBy: refillBy ? addDays(refillBy, -Math.ceil(st.leadDays)) : null,
+           emptyDate: firstAt(0), todayL: nowPt ? Math.max(0, nowPt.L) : null,
+           todayPct: nowPt ? Math.max(0, nowPt.L / cap * 100) : null, staleDays: dayDiff(latest.date, today) };
+}
+
+// Building heat-loss coefficient (W/°C) from litres per HDD.
+function heatLossW(k) { return k * getDensity() * KWH_PER_KG * BOILER_EFF * 1000 / 24; }
+
+// k per heating season (July–June), to track insulation improvements over time.
+function heatLossBySeason() {
+  const base = getBaseline().L;
+  const groups = {};
+  weatherPoints().forEach(q => {
+    const d = new Date(q.p.start), y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1;
+    (groups[y] ||= []).push(q);
+  });
+  return Object.entries(groups).map(([y, pts]) => {
+    const hddDays = pts.reduce((t, q) => t + q.x * q.w, 0);
+    const k = hddDays >= 50 ? fitK(pts, base) : null;
+    return { season: `${y}/${String(+y + 1).slice(2)}`, k, w: k ? heatLossW(k) : null, n: pts.length, hddDays };
+  }).filter(x => x.k).sort((a, b) => a.season.localeCompare(b.season));
+}
+
+// ── SEASON OUTLOOK ───────────────────────────────────────────────────
+
+// End of the current (or next) heating season: 30 April, or 31 October south of the equator.
+function heatingSeason(todayStr) {
+  const south = state.settings.lat != null && state.settings.lat < 0;
+  const y = +todayStr.slice(0, 4), md = todayStr.slice(5);
+  const [startMd, endMd] = south ? ['05-01', '10-31'] : ['10-01', '04-30'];
+  if (!south) {
+    if (md <= endMd) return { start: todayStr, end: `${y}-${endMd}`, label: `${y-1}/${String(y).slice(2)}` };
+    const st = md >= startMd ? todayStr : `${y}-${startMd}`;
+    return { start: st, end: `${y+1}-${endMd}`, label: `${y}/${String(y+1).slice(2)}`, upcoming: md < startMd };
+  }
+  if (md > endMd) return { start: `${y+1}-${startMd}`, end: `${y+1}-${endMd}`, label: `${y+1}`, upcoming: true };
+  return { start: md >= startMd ? todayStr : `${y}-${startMd}`, end: `${y}-${endMd}`, label: `${y}`, upcoming: md < startMd };
+}
+
+// Level a delivery fills to: the median of past post-fill levels, capped at the maximum.
+function fillTarget() {
+  const v = state.deliveries.map(d => d.after).filter(x => x != null).sort((a, b) => a - b);
+  return Math.min(MAX_FILL, v.length ? v[Math.floor(v.length / 2)] : 80);
+}
+
+// Expected use, cost and refills from today to the end of the heating season.
+function getOutlook() {
+  const f = getForecast();
+  if (!f || f.todayL == null) return null;
+  const st = state.settings, cap = st.capacity, model = f.model, price = getPrice();
+  const season = heatingSeason(wxCache.today);
+  const floorL = st.safetyPct / 100 * cap, targetL = fillTarget() / 100 * cap;
+  let L = f.todayL, date = wxCache.today, totalL = 0;
+  const months = {}, refills = [];
+  while (date < season.end) {
+    date = addDays(date, 1);
+    const h = hddOn(date), hdd = h ? h.h : 0, use = model.base + model.k * hdd;
+    L -= use;
+    if (date >= season.start) {
+      totalL += use;
+      const m = (months[date.slice(0, 7)] ||= { L: 0, hdd: 0, days: 0 });
+      m.L += use; m.hdd += hdd; m.days++;
+    }
+    if (L <= floorL) {
+      refills.push({ date, orderBy: addDays(date, -Math.ceil(st.leadDays)), litres: targetL - L, cost: (targetL - L) * price });
+      L = targetL;
+    }
+  }
+  return { season, totalL, cost: totalL * price, price, refills, endL: L, months: Object.entries(months) };
+}
+
+// ── REFILL ALERTS ────────────────────────────────────────────────────
+
+function seasonOf(date) {
+  let m = date.getMonth();
+  if (state.settings.lat != null && state.settings.lat < 0) m = (m + 6) % 12; // southern hemisphere
+  if (m === 11 || m <= 1) return 'winter';
+  if (m >= 4 && m <= 8)   return 'summer';
+  return 'shoulder';
+}
+
+// The level (in %) at which to order a refill, and how it was worked out.
+function getOrderPoint(s) {
+  const st = state.settings;
+  const season = seasonOf(new Date());
+  const seasonal = { pct: st[season+'Pct'], how: `${season} order level` };
+  if (st.alertMode === 'fixed')    return { pct: st.alertPct, how: 'your fixed alert level' };
+  if (st.alertMode === 'seasonal') return seasonal;
+  const model = getHeatModel();
+  if (model) {
+    // Gas expected over the lead time, starting today, from the weather forecast.
+    let leadL = 0;
+    for (let i = 1; i <= Math.ceil(st.leadDays); i++) { const h = hddOn(addDays(wxCache.today, i)); leadL += model.base + model.k * (h ? h.h : 0); }
+    const leadPct = leadL / st.capacity * 100;
+    return { pct: Math.min(95, st.safetyPct + leadPct), leadPct,
+             how: `${st.safetyPct}% safety floor + ${leadPct.toFixed(0)}% for ${st.leadDays} days' delivery at forecast weather` };
+  }
+  const rate = s?.dailyL;
+  if (!rate) return { ...seasonal, how: seasonal.how + ' (not enough readings for the automatic order point yet)' };
+  const leadPct = rate * st.leadDays / st.capacity * 100;
+  return { pct: Math.min(95, st.safetyPct + leadPct), leadPct,
+           how: `${st.safetyPct}% safety floor + ${leadPct.toFixed(0)}% for ${st.leadDays} days' delivery at ${rate.toFixed(1)} L/day` };
+}
+
+// Low tank + cold weather: the tank may not vaporise gas fast enough and the boiler can lock out (e.g. F.28).
+function getSupplyRisk(pct) {
+  if (!wxCache || pct >= state.settings.safetyPct) return null;
+  const days = [
+    ...wxCache.daily.time.map((t, i) => ({ t, lo: wxCache.daily.temperature_2m_min[i] })).slice(-1),
+    ...wxCache.forecast.time.map((t, i) => ({ t, lo: wxCache.forecast.temperature_2m_min[i] })).slice(0, 4)
+  ].filter(d => d.lo != null);
+  if (!days.length) return null;
+  const coldest = days.reduce((a, b) => b.lo < a.lo ? b : a);
+  return coldest.lo < RISK_TEMP ? coldest : null;
+}
+
+// ── RENDER ───────────────────────────────────────────────────────────
+
+// ── GAUGE ────────────────────────────────────────────────────────────
+// Drawn after the float gauge on the tank: 240° dial, red below the safety floor,
+// amber up to the order point, needle on the level.
+let gaugeAngle = 150;
+function renderGauge(pct, floorPct, orderPct) {
+  const svg = document.getElementById('gauge');
+  if (!svg) return;
+  const cx = 150, cy = 150, ang = v => 150 + 2.4 * Math.max(0, Math.min(100, v));
+  const pt = (a, r) => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  const arc = (v0, v1, r) => {
+    const a0 = ang(v0), a1 = ang(v1); if (a1 - a0 < 0.01) return '';
+    const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r);
+    return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  };
+  const has = pct != null;
+  const lvlCol = !has ? 'var(--line)' : pct <= floorPct ? 'var(--red)' : pct <= orderPct ? 'var(--amber)' : 'var(--blue)';
+  let ticks = '';
+  for (let v = 0; v <= 100; v += 5) {
+    const major = v % 20 === 0, [x0, y0] = pt(ang(v), 131), [x1, y1] = pt(ang(v), major ? 141 : 137);
+    ticks += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="var(--faint)" stroke-width="${major ? 1.6 : 1}"/>`;
+    if (major) { const [tx, ty] = pt(ang(v), 155); ticks += `<text x="${tx.toFixed(1)}" y="${(ty + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="var(--faint)" font-family="Instrument Sans, sans-serif">${v}</text>`; }
+  }
+  const target = has ? ang(pct) : 150;
+  svg.innerHTML = `
+    <path d="${arc(0, 100, 112)}" stroke="var(--sunk)" stroke-width="20" fill="none" stroke-linecap="round"/>
+    ${has ? `<path d="${arc(0, pct, 112)}" stroke="${lvlCol}" stroke-width="20" fill="none" stroke-linecap="round"/>` : ''}
+    <path d="${arc(0, floorPct, 126)}" stroke="var(--red)" stroke-width="4" fill="none"/>
+    <path d="${arc(floorPct, orderPct, 126)}" stroke="var(--amber)" stroke-width="4" fill="none"/>
+    ${ticks}
+    <g class="needle" style="transform-origin:${cx}px ${cy}px;transform:rotate(${gaugeAngle}deg)">
+      <line x1="${cx - 14}" y1="${cy}" x2="${cx + 92}" y2="${cy}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <circle cx="${cx}" cy="${cy}" r="8" fill="var(--panel)" stroke="var(--ink)" stroke-width="3"/>`;
+  const needle = svg.querySelector('.needle');
+  requestAnimationFrame(() => requestAnimationFrame(() => { needle.style.transform = `rotate(${target}deg)`; }));
+  gaugeAngle = target;
+}
+
+function render() {
+  renderPressureCard();
+  const s = getStats();
+  const st = state.settings, cur = st.currency;
+  const latest = state.readings[state.readings.length-1];
+  const fmt = d => new Date((typeof d === 'string' ? d : d.toISOString().slice(0,10))+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
+  if (!s) {
+    ['m-level','m-liters','m-days','m-edate','m-daily','m-dcost','m-dunits','m-monthly','m-annual','m-level-note'].forEach(id => document.getElementById(id).textContent = '—');
+    document.getElementById('status-badge').innerHTML = '<span class="badge b-info">No readings yet</span>';
+    document.getElementById('alert-box').innerHTML = '<div class="alert a-info"><div class="dot"></div><div>Log your first gauge reading with the <strong>+</strong> button, then set your town in <strong>Settings</strong> to bring in the weather.</div></div>';
+    document.getElementById('use-split').innerHTML = '';
+    renderGauge(null, st.safetyPct, st.safetyPct);
+    renderMainChart(); renderOutlook(); return;
+  }
+  const fcst = getForecast();
+  const est = fcst && fcst.todayPct != null && fcst.staleDays >= 2;
+  const pct = est ? Math.round(fcst.todayPct) : s.latestPct;
+  const pctTxt = est ? `an estimated ${pct}% today (last reading ${s.latestPct}% on ${fmt(latest.date)})` : `${pct}%`;
+  const op  = getOrderPoint(s), ap = Math.round(op.pct);
+  const nowL = Math.round(pct / 100 * st.capacity);
+
+  // Hero
+  renderGauge(pct, st.safetyPct, ap);
+  document.getElementById('m-level').innerHTML    = pct+'<small>%</small>';
+  document.getElementById('m-liters').textContent = nowL+' L, about '+Math.round(nowL*getDensity())+' kg';
+  document.getElementById('m-level-note').textContent = est ? `Estimated from ${s.latestPct}% read on ${fmt(latest.date)}` : `Read on ${fmt(latest.date)}`;
+  let daysToEmpty = s.daysLeft;
+  const plan = [];
+  if (fcst?.emptyDate) {
+    daysToEmpty = Math.max(0, Math.round(dayDiff(wxCache.today, fcst.emptyDate)));
+    if (fcst.orderBy) plan.push(`Order by <strong>${fmt(fcst.orderBy)}</strong>`);
+    plan.push(`Empty around ${fmt(fcst.emptyDate)}`);
+    document.getElementById('m-days').title = 'Weather-adjusted. Straight-line estimate: '+(s.daysLeft ?? '?')+' days from the last reading.';
+  } else if (s.emptyDate) {
+    plan.push(`Order when the gauge reads ${ap}%`, `Empty around ${fmt(s.emptyDate)}`);
+    if (s.daysRange) document.getElementById('m-days').title = 'Range given gauge accuracy: '+s.daysRange[0]+'–'+(s.daysRange[1] ?? '?')+' days';
+  } else plan.push('Needs 2 or more readings');
+  document.getElementById('m-days').textContent = daysToEmpty != null ? daysToEmpty+' days' : '—';
+  document.getElementById('m-edate').innerHTML  = plan.map(x => `<div>${x}</div>`).join('');
+
+  // Use
+  if (s.dailyL != null) {
+    const u = perDay(s.dailyL), e = perDay(s.dailyErr);
+    document.getElementById('m-daily').innerHTML  = s.dailyL.toFixed(1)+' <span class="pm">± '+s.dailyErr.toFixed(1)+' L/day</span>';
+    document.getElementById('m-dcost').textContent  = cur+u.cost.toFixed(2)+' ± '+e.cost.toFixed(2)+' a day';
+    document.getElementById('m-dunits').textContent = u.kg.toFixed(1)+' kg, '+Math.round(u.kWh)+' kWh a day';
+    const b = getBaseline(), heat = Math.max(0, s.dailyL - b.L);
+    const span = s.recent ? `Over the last ${Math.round(s.recent.days)} days` : 'Across all readings';
+    document.getElementById('use-split').innerHTML =
+      `${span}, <strong>${Math.min(b.L, s.dailyL).toFixed(1)} L/day</strong> went on hot water and cooking (${b.how}) and <strong>${heat.toFixed(1)} L/day</strong> on heating, ${cur}${(heat*getPrice()).toFixed(2)} a day. Ranges allow for the gauge's ±${st.gaugeErr}-point accuracy.`;
+  } else {
+    ['m-daily','m-dcost','m-dunits'].forEach(id => document.getElementById(id).textContent = '—');
+    document.getElementById('use-split').innerHTML = '';
+  }
+  document.getElementById('m-monthly').textContent = s.monthly != null ? cur+Math.round(s.monthly) : '—';
+  document.getElementById('m-annual').textContent  = s.annual  != null ? 'About '+cur+Math.round(s.annual)+' a year on average' : '—';
+
+  // Status and alerts
+  const box = (cls, html) => `<div class="alert a-${cls}"><div class="dot"></div><div>${html}</div></div>`;
+  let sh, ah = '';
+  if (pct <= ap)      { sh='<span class="badge b-danger">Order now</span>'; ah=box('danger', `Tank at <strong>${pctTxt}</strong>, at or below the order point of <strong>${ap}%</strong> (${op.how}). Order a refill now${daysToEmpty!=null?', about '+daysToEmpty+' days until empty':''}.`); }
+  else if (pct<=ap+10){ sh='<span class="badge b-warn">Order soon</span>';  ah=box('warn', `Tank at <strong>${pctTxt}</strong>. The order point is <strong>${ap}%</strong> (${op.how}), so plan a refill soon.`); }
+  else                { sh='<span class="badge b-ok">Level fine</span>'; }
+  const risk = getSupplyRisk(pct);
+  if (risk) {
+    sh = '<span class="badge b-danger">Supply risk</span>';
+    ah = box('danger', `<strong>Low-level gas supply risk.</strong> Tank at ${pctTxt} and the low on ${fmt(risk.t)} is <strong>${risk.lo.toFixed(1)}°C</strong>. At low levels in the cold the tank may not vaporise enough gas, and the boiler can lock out (F.28). Get a delivery as soon as possible.`) + ah;
+  }
+  document.getElementById('status-badge').innerHTML = sh;
+  document.getElementById('alert-box').innerHTML   = ah;
+  renderMainChart();
+  renderOutlook();
+}
+
+function renderCorrChart() {
+  const canvas = document.getElementById('corrChart');
+  if (!canvas) return;
+  if (charts.corr) { charts.corr.destroy(); charts.corr = null; }
+  const { textCol, gridCol } = chartColors();
+  const corr     = document.getElementById('corr-label');
+  const periods  = getPeriods();
+  if (!wxCache || !periods.length) { corr.textContent = !wxCache ? 'Set your location in Settings to enable weather correlation.' : 'Add 2+ readings to see correlation.'; return; }
+  const pts = [];
+  periods.filter(p => !p.lowConfidence).forEach(p => { const wx = wxForPeriod(p.start, p.end); if (wx) pts.push({ x:parseFloat(wx.avgTemp.toFixed(1)), y:parseFloat(p.dailyL.toFixed(1)), hdd:wx.avgHDD.toFixed(1), label:p.start+' → '+p.end }); });
+  if (!pts.length) { corr.textContent = 'Not enough overlapping weather data yet.'; return; }
+  let trendPts = null;
+  if (pts.length >= 2) {
+    const xs = pts.map(p=>p.x), ys = pts.map(p=>p.y);
+    const mx = xs.reduce((s,v)=>s+v,0)/xs.length, my = ys.reduce((s,v)=>s+v,0)/ys.length;
+    const num = xs.reduce((s,v,i)=>s+(v-mx)*(ys[i]-my),0);
+    const den = Math.sqrt(xs.reduce((s,v)=>s+(v-mx)**2,0)*ys.reduce((s,v)=>s+(v-my)**2,0));
+    const rv = den ? num/den : 0;
+    const dir = rv<-0.3 ? 'Colder periods use more gas' : rv>0.3 ? 'Warmer periods use more gas, which is unusual' : 'No clear link with temperature yet';
+    corr.textContent = dir+' (correlation '+rv.toFixed(2).replace('-', '−')+').';
+    const ssX = xs.reduce((s,v)=>s+(v-mx)**2,0);
+    if (ssX) {
+      const slope = num / ssX, intercept = my - slope * mx;
+      const xMin = Math.min(...xs), xMax = Math.max(...xs);
+      trendPts = [{ x:xMin, y:+(slope*xMin+intercept).toFixed(2) }, { x:xMax, y:+(slope*xMax+intercept).toFixed(2) }];
+    }
+  } else { corr.textContent = 'One period so far — add more readings to build the correlation.'; }
+
+  const corrDatasets = [{ label:'Period', data:pts, backgroundColor:rgba(P().blue,0.6), borderColor:P().blue, pointRadius:7, pointHoverRadius:9 }];
+  if (trendPts) corrDatasets.push({ type:'line', label:'Trend', data:trendPts,
+    borderColor:P().amber, borderWidth:1.5, borderDash:[5,4], pointRadius:0, fill:false });
+
+  charts.corr = new Chart(canvas, { type:'scatter', data:{ datasets: corrDatasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ filter: ctx => ctx.dataset.label==='Period', callbacks:{ label:ctx=>[`Avg temp: ${ctx.parsed.x}°C`,`Avg HDD: ${ctx.raw.hdd}`,`Usage: ${ctx.parsed.y} L/day`,ctx.raw.label] }} },
+      scales:{ x:{ title:{display:true,text:'Avg temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+               y:{ title:{display:true,text:'Daily gas use (L/day)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} } } } });
+}
+
+function renderWxPeriods() {
+  const el = document.getElementById('wx-periods');
+  if (!el) return;
+  const periods = getPeriods();
+  if (!wxCache || !periods.length) { el.innerHTML = emptyMsg(wxCache ? 'Add 2 or more readings to see periods.' : 'Set your location in Settings first.'); return; }
+  const cur = state.settings.currency, price = getPrice();
+  el.innerHTML = [...periods].reverse().map(p => {
+    const wx = wxForPeriod(p.start, p.end);
+    const cost = Math.max(0, p.usedL) * price;
+    const sub = [p.lowConfidence ? '<span class="warn-text">Low confidence</span>' : null,
+                 wx ? `${wx.avgTemp.toFixed(1)}°C average, ${wx.avgHDD.toFixed(1)} HDD a day` : 'No weather data',
+                 `${Math.round(p.days)} days`].filter(Boolean).join('<br>');
+    return listRow(`${fmtDay(p.start)} – ${fmtDate(p.end)}`, sub, `${p.dailyL.toFixed(1)} L/day`, `± ${p.errL.toFixed(1)}<br>${cur}${cost.toFixed(0)} in total`);
+  }).join('');
+}
+
+function renderMainChart() {
+  const canvas = document.getElementById('mainChart');
+  if (!canvas) return;
+  if (charts.main) { charts.main.destroy(); charts.main = null; }
+  const { textCol, gridCol } = chartColors();
+
+  const periods = getPeriods();
+  if (!periods.length) {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = textCol;
+    ctx.font = '13px "Instrument Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Add 2+ readings to see consumption chart', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+
+  const fmtDate = d => { const dt = new Date(d+'T00:00:00'); return dt.getDate()+' '+dt.toLocaleString('default',{month:'short'}); };
+  // Each bar covers a whole period between readings, so label it with both ends.
+  const labels = periods.map(p => [fmtDate(p.start)+' –', fmtDate(p.end)]);
+  const base = getBaseline().L;
+  const clampL = p => Math.max(0, p.dailyL);
+  const baseData = periods.map(p => +Math.min(base, clampL(p)).toFixed(1));
+  const heatData = periods.map(p => +Math.max(0, clampL(p) - base).toFixed(1));
+  const alpha = (p, a) => p.lowConfidence ? a * 0.4 : a;
+
+  const hasWeather = !!(wxCache && wxCache.daily);
+  document.getElementById('legend-temp').style.display = hasWeather ? '' : 'none';
+
+  const datasets = [
+    { label:'Baseline', data:baseData, stack:'use',
+      backgroundColor: periods.map(p => rgba(P().faint, alpha(p, 0.55))), borderWidth:0, yAxisID:'y', order:2 },
+    { label:'Heating', data:heatData, stack:'use',
+      backgroundColor: periods.map(p => rgba(P().blue, alpha(p, 0.85))), borderColor:P().blue, borderRadius:4,
+      borderWidth: periods.map(p => p.lowConfidence ? 0 : 1.5), yAxisID:'y', order:2 }
+  ];
+
+  const scales = {
+    y:  { min:0, stacked:true, position:'left',  title:{display:true,text:'L/day',color:textCol,font:{size:11}},
+           ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+    x:  { stacked:true, ticks:{color:textCol,font:{size:11},maxRotation:30}, grid:{color:gridCol} }
+  };
+
+  if (hasWeather) {
+    const tempData = periods.map(p => { const wx = wxForPeriod(p.start, p.end); return wx ? +wx.avgTemp.toFixed(1) : null; });
+    datasets.push({ label:'Avg temp (°C)', type:'line', data:tempData,
+      borderColor:P().amber, backgroundColor:'transparent', borderWidth:2,
+      pointRadius:4, pointBackgroundColor:P().amber, tension:0, spanGaps:false,
+      yAxisID:'y2', order:1 });
+    scales.y2 = { position:'right', title:{display:true,text:'°C',color:textCol,font:{size:11}},
+                  ticks:{color:textCol,font:{size:11},callback:v=>v+'°'}, grid:{display:false} };
+  }
+
+  charts.main = new Chart(canvas, { type:'bar', data:{ labels, datasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false},
+        tooltip:{ mode:'index', intersect:false, callbacks:{
+          title: items => { const p = periods[items[0].dataIndex]; return p.start+' → '+p.end+' ('+Math.round(p.days)+' d)'; },
+          label: ctx => {
+            const p = periods[ctx.dataIndex];
+            if (ctx.dataset.label==='Heating') return ` Total ${p.dailyL.toFixed(1)} ± ${p.errL.toFixed(1)} L/day${p.lowConfidence?' (low confidence)':''}`;
+            if (ctx.dataset.label==='Avg temp (°C)') return ` ${ctx.parsed.y}°C`;
+            return null;
+          }}}},
+      scales } });
+}
+
+const fmtDay  = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'});
+const fmtDate = d => new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+const emptyMsg = t => `<div class="empty">${t}</div>`;
+const listRow = (title, sub, endValue, endSub, action) => `<div class="list-row"><div class="lr-main"><div class="lr-title">${title}</div>${sub ? `<div class="lr-sub">${sub}</div>` : ''}</div>`
+  + `<div class="lr-end">${endValue ? `<div class="lr-value">${endValue}</div>` : ''}${endSub ? `<div class="lr-sub">${endSub}</div>` : ''}${action || ''}</div></div>`;
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Charts draw on canvas, so read the palette from the CSS variables (follows dark mode).
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const rgba = (hex, a) => { const h = hex.replace('#',''); const n = parseInt(h.length === 3 ? h.split('').map(c => c+c).join('') : h, 16) || 0;
+  return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; };
+const P = () => ({ blue: cssVar('--blue'), amber: cssVar('--amber'), red: cssVar('--red'), green: cssVar('--green'), faint: cssVar('--faint') });
+const chartColors = () => ({ textCol: cssVar('--muted'), gridCol: rgba(cssVar('--line'), 0.8) });
+Chart.defaults.font.family = "'Instrument Sans', system-ui, sans-serif";
+Chart.defaults.font.size = 12;
+
+function renderDeliveries() {
+  const el = document.getElementById('delivery-list');
+  if (!el) return;
+  const cur = state.settings.currency;
+  const list = [...state.deliveries].reverse();
+  el.innerHTML = !list.length
+    ? emptyMsg('No deliveries yet. Log one above from your next invoice.')
+    : list.map(d => {
+      const { perL, perKg } = deliveryUnitPrices(d);
+      const g = gaugeCheck(d);
+      const lines = [
+        [d.litres+' L', d.litres15!=null ? d.litres15+' L at 15°C' : null, d.kg!=null ? d.kg+' kg' : null, d.sg!=null ? 'SG '+d.sg : null].filter(Boolean).join(', '),
+        [d.net!=null ? 'Net '+cur+d.net.toFixed(2) : null, d.vat!=null ? 'VAT '+cur+d.vat.toFixed(2) : null, d.total!=null ? 'total '+cur+d.total.toFixed(2) : null].filter(Boolean).join(', ')
+      ].filter(Boolean);
+      if (g) {
+        const ok = Math.abs(g.diff) <= state.settings.gaugeErr;
+        const verdict = ok ? 'matches the delivery'
+          : `reads ${Math.abs(g.diff).toFixed(0)} points ${g.diff > 0 ? 'high' : 'low'}${g.impliedCapacity ? `, as if the tank held ${Math.round(g.impliedCapacity)} L` : ''}`;
+        lines.push(`<span class="${ok ? 'ok-text' : 'warn-text'}">Gauge ${g.before}% to ${g.after}%, expected +${g.expected.toFixed(0)}: ${verdict}${g.inferred ? ' (from nearby readings)' : ''}</span>`);
+      }
+      if (d.after != null && d.after > MAX_FILL) lines.push(`<span class="warn-text">Filled to ${d.after}%, above the ${MAX_FILL}% maximum</span>`);
+      if (d.note) lines.push(esc(d.note));
+      return listRow(`${fmtDate(d.date)}${d.supplier ? `<span class="soft">${esc(d.supplier)}</span>` : ''}`, lines.join('<br>'),
+        perL ? cur+perL.toFixed(3)+'/L' : '—', perKg ? cur+perKg.toFixed(3)+'/kg' : '',
+        `<button class="btn-del" onclick="deleteDelivery('${d.id}')">Delete</button>`);
+    }).join('');
+  renderPriceChart();
+  checkQuote();
+}
+
+function renderPriceChart() {
+  const canvas = document.getElementById('priceChart');
+  if (!canvas) return;
+  if (charts.price) { charts.price.destroy(); charts.price = null; }
+  const { textCol, gridCol } = chartColors();
+  const pts = state.deliveries.map(d => ({ d, ...deliveryUnitPrices(d) })).filter(x => x.perL);
+  if (!pts.length) {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = textCol; ctx.font = '13px "Instrument Sans", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Log a delivery with its total to see price history', canvas.width / 2, canvas.height / 2);
+    return;
+  }
+  const cur = state.settings.currency;
+  const datasets = [{ label:'per L', data: pts.map(x => +x.perL.toFixed(3)), borderColor:P().blue, backgroundColor:P().blue, pointRadius:4, tension:0, yAxisID:'y' }];
+  const hasKg = pts.some(x => x.perKg);
+  if (hasKg) datasets.push({ label:'per kg', data: pts.map(x => x.perKg ? +x.perKg.toFixed(3) : null), borderColor:P().amber, backgroundColor:P().amber, borderDash:[4,3], pointRadius:3, tension:0, yAxisID:'y2', spanGaps:true });
+  const scales = {
+    y: { position:'left', title:{display:true,text:cur+'/L',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+    x: { ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} }
+  };
+  if (hasKg) scales.y2 = { position:'right', title:{display:true,text:cur+'/kg',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{display:false} };
+  charts.price = new Chart(canvas, { type:'line', data:{ labels: pts.map(x => fmtDate(x.d.date)), datasets },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:hasKg, labels:{color:textCol,boxWidth:10,font:{size:11}}},
+        tooltip:{ callbacks:{ label: ctx => ` ${cur}${ctx.parsed.y} ${ctx.dataset.label}`, afterBody: items => pts[items[0].dataIndex].d.supplier || '' } } },
+      scales } });
+}
+
+window.checkQuote = function() {
+  const el = document.getElementById('q-result');
+  if (!el) return;
+  const q = parseFloat(document.getElementById('q-price').value);
+  const cur = state.settings.currency;
+  const past = state.deliveries.map(d => ({ d, p: deliveryUnitPrices(d).perL })).filter(x => x.p);
+  if (isNaN(q)) { el.innerHTML = past.length ? '' : 'Log deliveries with their totals to compare quotes against them.'; return; }
+  if (!past.length) { el.innerHTML = 'No past deliveries with prices to compare against yet.'; return; }
+  const last = past[past.length-1], min = past.reduce((a, b) => b.p < a.p ? b : a);
+  const avg = past.reduce((s, x) => s + x.p, 0) / past.length;
+  const cmp = (ref, label) => { const pct = (q - ref) / ref * 100;
+    const col = pct > 2 ? 'var(--red-ink)' : pct < -2 ? 'var(--green-ink)' : 'var(--muted)';
+    return `<div><span style="color:${col};font-weight:600">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</span> vs ${label} (${cur}${ref.toFixed(3)}/L)</div>`; };
+  el.innerHTML = cmp(last.p, `last delivery on ${last.d.date}`) + cmp(avg, `average of ${past.length}`) + cmp(min.p, `cheapest, ${min.d.date}`)
+    + `<div style="margin-top:6px">A typical ${Math.round(state.settings.capacity*0.6)} L fill (25% → 85%): ${cur}${(q*state.settings.capacity*0.6).toFixed(0)} (${(q > last.p ? '+' : '')}${cur}${((q-last.p)*state.settings.capacity*0.6).toFixed(0)} vs last price)</div>`;
+};
+
+function renderOutlook() {
+  const el = document.getElementById('outlook');
+  if (!el) return;
+  const o = getOutlook();
+  if (!o) { el.innerHTML = '<div class="hint">Needs your location and a few readings in heating weather.</div>'; return; }
+  const cur = state.settings.currency;
+  const mName = ym => new Date(ym+'-01T00:00:00').toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  document.getElementById('outlook-title').textContent = o.season.upcoming ? `Next heating season, ${o.season.label}` : `Rest of the heating season`;
+  const buy = o.refills.reduce((t, r) => t + r.cost, 0);
+  el.innerHTML = `<div class="figs">
+      <div class="fig"><div class="fig-label">Gas to ${fmtDay(o.season.end)}</div><div class="fig-value">${Math.round(o.totalL)} L</div><div class="fig-sub">${cur}${Math.round(o.cost)}</div></div>
+      <div class="fig"><div class="fig-label">Refills</div><div class="fig-value">${o.refills.length}</div><div class="fig-sub">${cur}${Math.round(buy)} to buy</div></div>
+      <div class="fig"><div class="fig-label">Left on ${fmtDay(o.season.end)}</div><div class="fig-value">${Math.round(o.endL / state.settings.capacity * 100)}%</div><div class="fig-sub">${Math.round(o.endL)} L</div></div>
+    </div>`
+    + o.refills.map(r => listRow(`Refill around ${fmtDay(r.date)}`, `Order by ${fmtDay(r.orderBy)}`, `${cur}${Math.round(r.cost)}`, `${Math.round(r.litres)} L`)).join('')
+    + o.months.map(([ym, m]) => listRow(mName(ym), `${Math.round(m.hdd)} heating degree days`, `${cur}${Math.round(m.L * o.price)}`, `${Math.round(m.L)} L`)).join('')
+    + `<div class="hint" style="margin:12px 0 0">Based on the 15-day forecast, then the 3-year average for each date. Assumes ordering at your ${state.settings.safetyPct}% safety floor, refilling to ${fillTarget()}%, at ${cur}${o.price.toFixed(3)} a litre.</div>`;
+}
+
+function renderForecast() {
+  const el = document.getElementById('wx-model'), hl = document.getElementById('wx-heatloss');
+  const canvas = document.getElementById('fcChart');
+  if (!el || !canvas) return;
+  if (charts.fc) { charts.fc.destroy(); charts.fc = null; }
+  const f = getForecast();
+  const msg = !wxCache ? 'Set your location in Settings first.' : 'Needs a few reliable periods of readings in heating weather.';
+  if (!f) { el.textContent = msg; hl.innerHTML = emptyMsg(msg); return; }
+  const { model } = f, st = state.settings, cap = st.capacity;
+  const fmt = d => d ? new Date(d+'T00:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}) : 'beyond a year';
+  el.innerHTML = `Your house uses about <strong>${model.base.toFixed(1)} L/day</strong> plus <strong>${model.k.toFixed(2)} L per heating degree day</strong>`
+    + `, worked out from ${model.n} periods of readings. `
+    + (f.todayPct != null && f.staleDays >= 1 ? `The tank should be at about <strong>${f.todayPct.toFixed(0)}%</strong> today. ` : '')
+    + `Order by <strong>${fmt(f.orderBy)}</strong>; it reaches the ${st.safetyPct}% floor on ${fmt(f.refillBy)} and runs empty on ${fmt(f.emptyDate)}. The dashed line is typical weather beyond the forecast.`;
+
+  const { textCol, gridCol } = chartColors();
+  const pts = f.series.filter((d, i) => i % 2 === 0 || i === f.series.length-1).slice(0, 120);
+  charts.fc = new Chart(canvas, { type:'line', data:{ labels: pts.map(d => fmtDay(d.date)), datasets:[
+      { label:'Level', data: pts.map(d => +(Math.max(0, d.L) / cap * 100).toFixed(1)), borderColor:P().blue, backgroundColor:rgba(P().blue,0.1), fill:'origin', borderWidth:2.5, pointRadius:0, tension:0.2,
+        segment:{ borderDash: c => pts[c.p1DataIndex]?.src === 'normal' ? [5,4] : undefined } },
+      { label:'Safety floor', data: pts.map(() => st.safetyPct), borderColor:P().red, borderWidth:1.5, borderDash:[4,4], pointRadius:0 } ] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ mode:'index', intersect:false, callbacks:{ label: c => ` ${c.dataset.label}: ${c.parsed.y}%` } } },
+      scales:{ y:{ min:0, max:100, ticks:{color:textCol,font:{size:11},callback:v=>v+'%'}, grid:{color:gridCol} },
+               x:{ ticks:{color:textCol,font:{size:11},maxTicksLimit:8}, grid:{color:gridCol} } } } });
+
+  const seasons = heatLossBySeason();
+  const row = (label, w, sub) => listRow(label, sub, `${Math.round(w)} W/°C`);
+  hl.innerHTML = row('All readings', heatLossW(model.k), `${model.k.toFixed(2)} L per HDD`)
+    + seasons.map(x => row(`Heating season ${x.season}`, x.w, `${x.k.toFixed(2)} L per HDD, ${x.n} period${x.n === 1 ? '' : 's'}`)).join('')
+    + `<div class="hint" style="margin:12px 0 0">Heat the house loses per °C of temperature difference, assuming a ${Math.round(BOILER_EFF*100)}% efficient boiler and ${KWH_PER_KG} kWh/kg. Lower is better: draught-proofing or insulation should show up as a drop from one season to the next.</div>`;
+}
+
+function renderIncidents() {
+  const el = document.getElementById('incident-list');
+  if (!el) return;
+  const st = state.settings;
+  const list = [...state.incidents].reverse();
+  el.innerHTML = !list.length
+    ? emptyMsg('No faults logged.')
+    : list.map(i => {
+        const n = pressureNear(i.date);
+        const when = !n ? '' : n.d < 0.5 ? ', same day' : `, ${Math.round(n.d)} day${Math.round(n.d) === 1 ? '' : 's'} ${n.off < 0 ? 'before' : 'after'}`;
+        const pr = n ? `<span class="${n.p.bar <= st.pressureMin ? 'warn-text' : ''}">Pressure ${fmtBar(n.p.bar)}${when}</span>` : null;
+        return listRow(`${fmtDate(i.date)}${i.code ? ` <span class="badge b-danger" style="margin-left:6px">${esc(i.code)}</span>` : ''}`,
+          [[i.level != null ? 'Tank '+i.level+'%' : null, i.temp != null ? i.temp+'°C' : null].filter(Boolean).join(', '), pr, i.action ? esc(i.action) : null].filter(Boolean).join('<br>'),
+          '', '', `<button class="btn-del" onclick="deleteIncident('${i.id}')">Delete</button>`);
+      }).join('');
+
+  // Do faults cluster at low levels, in the cold, or both?
+  const sum = document.getElementById('i-summary');
+  const known = state.incidents.filter(i => i.level != null && i.temp != null);
+  const low = i => i.level < st.safetyPct, cold = i => i.temp < RISK_TEMP;
+  if (!state.incidents.length) sum.textContent = 'Log faults to see whether they happen at low tank levels, in cold weather, or both.';
+  else if (!known.length) sum.textContent = 'Add the tank level and temperature to faults to see a pattern.';
+  else {
+    const n = known.length, nl = known.filter(low).length, nc = known.filter(cold).length, nb = known.filter(i => low(i) && cold(i)).length;
+    const verdict = nb === n ? 'Every one happened with a low tank in cold weather: keep the tank above the safety floor in winter.'
+      : nl === n ? 'All happened with a low tank, whatever the weather.'
+      : nc === n ? 'All happened in cold weather, including with a fuller tank, so the boiler or supply line may be worth checking.'
+      : n < 3 ? 'Too few incidents for a clear pattern yet.' : 'No single cause stands out yet.';
+    sum.innerHTML = `Of ${n} fault${n>1?'s':''} with level and temperature, <strong>${nl}</strong> below ${st.safetyPct}% tank, <strong>${nc}</strong> below ${RISK_TEMP}°C, <strong>${nb}</strong> both. ${verdict}`;
+  }
+  const withP = state.incidents.map(i => pressureNear(i.date)).filter(Boolean);
+  if (withP.length) {
+    const lowP = withP.filter(n => n.p.bar <= st.pressureMin).length;
+    sum.innerHTML += ` Of ${withP.length} fault${withP.length > 1 ? 's' : ''} with a pressure reading within a week, <strong>${lowP}</strong> ${lowP === 1 ? 'was' : 'were'} at or below the ${fmtBar(st.pressureMin)} top-up level.`;
+  }
+
+  const canvas = document.getElementById('incChart');
+  if (charts.inc) { charts.inc.destroy(); charts.inc = null; }
+  if (!known.length) return;
+  const { textCol, gridCol } = chartColors();
+  const temps = known.map(i => i.temp), xMin = Math.min(-5, ...temps) - 1, xMax = Math.max(20, ...temps) + 1;
+  charts.inc = new Chart(canvas, { type:'scatter', data:{ datasets:[
+      { label:'Incident', data: known.map(i => ({ x:i.temp, y:i.level, i })), backgroundColor:rgba(P().red,0.7), borderColor:P().red, pointRadius:7 },
+      { type:'line', label:'Safety floor', data:[{x:xMin,y:st.safetyPct},{x:xMax,y:st.safetyPct}], borderColor:P().amber, borderDash:[4,3], borderWidth:1, pointRadius:0 },
+      { type:'line', label:'Cold', data:[{x:RISK_TEMP,y:0},{x:RISK_TEMP,y:100}], borderColor:P().blue, borderDash:[4,3], borderWidth:1, pointRadius:0 } ] },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ filter: c => c.dataset.label==='Incident',
+        callbacks:{ label: c => [`${c.raw.i.date} ${c.raw.i.code}`, `Tank ${c.parsed.y}% · ${c.parsed.x}°C`] } } },
+      scales:{ x:{ min:xMin, max:xMax, title:{display:true,text:'Outside temperature (°C)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} },
+               y:{ min:0, max:100, title:{display:true,text:'Tank level (%)',color:textCol,font:{size:11}}, ticks:{color:textCol,font:{size:11}}, grid:{color:gridCol} } } } });
+}
+
+// ── HEATING SYSTEM PRESSURE ──────────────────────────────────────────
+
+const dayNum = d => Date.parse(d + 'T00:00:00Z') / 86400000;
+const dayStr = n => new Date(Math.round(n) * 86400000).toISOString().slice(0, 10);
+const avgOf  = a => a.reduce((s, v) => s + v, 0) / a.length;
+const pToday = () => new Date().toISOString().slice(0, 10);
+const fmtBar = b => b.toFixed(2).replace(/0$/, '') + ' bar';
+const perWeek = r => (r * 7).toFixed(2) + ' bar/week';
+const MIN_RATE = 0.005 / 7; // bar/day: below about 0.005 bar a week counts as no measurable loss
+
+// Loss in bar/day: a least-squares line through the cold readings. Hot readings run
+// higher and would hide the loss, so they are left out. Needs 2 cold readings 3+ days apart.
+function lossRate(pts) {
+  const cold = pts.filter(p => !p.hot);
+  if (cold.length < 2) return { rate: null, cold };
+  const xs = cold.map(p => dayNum(p.date)), ys = cold.map(p => p.bar);
+  if (Math.max(...xs) - Math.min(...xs) < 3) return { rate: null, cold };
+  const mx = avgOf(xs), my = avgOf(ys);
+  const sxx = xs.reduce((t, x) => t + (x - mx) ** 2, 0);
+  const sxy = xs.reduce((t, x, i) => t + (x - mx) * (ys[i] - my), 0);
+  return { rate: -sxy / sxx, cold };
+}
+
+// The log split into stretches between top-ups. Each starts at the pressure topped up to
+// (or at the first entry) and ends at the pressure read just before the next top-up.
+function pressureStretches() {
+  const out = [];
+  let cur = null;
+  for (const p of state.pressure) {
+    cur ||= { pts: [] };
+    cur.pts.push({ date: p.date, bar: p.bar, hot: p.hot });
+    if (p.refilledTo != null) {
+      out.push(cur);
+      cur = { pts: [{ date: p.date, bar: p.refilledTo, hot: p.hot }] };
+    }
+  }
+  if (cur) { cur.open = true; out.push(cur); }
+  return out.map(s => ({ ...s, start: s.pts[0].date, end: s.pts[s.pts.length - 1].date, ...lossRate(s.pts) }));
+}
+
+function pressureAnalysis() {
+  const logs = state.pressure;
+  if (!logs.length) return null;
+  const st = state.settings;
+  const stretches = pressureStretches();
+  const open = stretches[stretches.length - 1];
+  const last = logs[logs.length - 1];
+  const latest = { date: last.date, bar: last.refilledTo ?? last.bar, hot: last.hot, topUp: last.refilledTo != null };
+  const topUps = logs.filter(p => p.refilledTo != null);
+  const gaps = topUps.slice(1).map((p, i) => dayDiff(topUps[i].date, p.date));
+  const rated = stretches.filter(s => s.rate != null);
+
+  // Current loss: this stretch's own rate, else the median of the last three stretches.
+  let rate = open.rate, rateFrom = 'since the last top-up';
+  if (rate == null && rated.length) {
+    const r = rated.slice(-3).map(s => s.rate).sort((a, b) => a - b);
+    rate = r[Math.floor(r.length / 2)];
+    rateFrom = rated.length > 1 ? 'typical of recent stretches' : 'from the previous stretch';
+  }
+
+  // Next top-up: from the latest cold reading, down to the top-up level at that rate.
+  const ref = [...open.pts].reverse().find(p => !p.hot) || open.pts[open.pts.length - 1];
+  let next = null;
+  if (ref.bar <= st.pressureMin) next = { date: ref.date, now: true };
+  else if (rate != null && rate >= MIN_RATE) next = { date: addDays(ref.date, Math.round((ref.bar - st.pressureMin) / rate)), from: ref };
+
+  // Trend: the latest stretch with a rate against up to three before it.
+  let trend = null;
+  if (rated.length >= 2) {
+    const lastR = rated[rated.length - 1].rate, prior = avgOf(rated.slice(-4, -1).map(s => s.rate));
+    const change = prior >= MIN_RATE ? (lastR - prior) / prior : null;
+    const dir = change == null ? (lastR >= MIN_RATE ? 'worse' : 'steady') : change > 0.25 ? 'worse' : change < -0.25 ? 'better' : 'steady';
+    trend = { last: lastR, prior, dir };
+  }
+  return { latest, stretches, rated, rate, rateFrom, next, trend, topUps, gaps,
+           lastTopUp: topUps[topUps.length - 1] || null, avgGap: gaps.length ? avgOf(gaps) : null };
+}
+
+function pressureStatus(a) {
+  const st = state.settings, b = a.latest.bar;
+  if (b >= st.pressureMax) return a.latest.hot ? { cls: 'warn', text: 'High while hot' } : { cls: 'danger', text: 'Too high' };
+  if (b <= st.pressureMin || a.next?.now) return { cls: 'danger', text: 'Top up now' };
+  if (b <= st.pressureMin + 0.2 || (a.next && dayDiff(pToday(), a.next.date) <= 7)) return { cls: 'warn', text: 'Top up soon' };
+  return { cls: 'ok', text: 'Pressure fine' };
+}
+
+function pressureTrendText(t) {
+  if (t.dir === 'worse') return `<strong style="color:var(--red-ink)">Losing faster:</strong> ${perWeek(t.last)} in the latest stretch, against ${perWeek(t.prior)} before. The leak may be getting worse.`;
+  if (t.dir === 'better') return `<strong style="color:var(--green-ink)">Losing slower:</strong> ${perWeek(t.last)} in the latest stretch, against ${perWeek(t.prior)} before.`;
+  return `<strong>Steady:</strong> ${perWeek(t.last)} in the latest stretch, about the same as before (${perWeek(t.prior)}).`;
+}
+
+function pressureFigsHtml(a) {
+  const st = state.settings, today = pToday(), lt = a.latest, up = a.lastTopUp;
+  const fig = (label, value, sub) => `<div class="fig"><div class="fig-label">${label}</div><div class="fig-value">${value}</div><div class="fig-sub">${sub}</div></div>`;
+  let nextVal = '—', nextSub = a.rate != null ? 'No measurable loss' : 'Needs 2 cold readings 3+ days apart';
+  if (a.next?.now) { nextVal = 'Now'; nextSub = `At or below ${fmtBar(st.pressureMin)}`; }
+  else if (a.next) {
+    const overdue = a.next.date < today;
+    nextVal = overdue ? 'Overdue' : fmtDay(a.next.date);
+    nextSub = `${overdue ? 'Expected ' + fmtDay(a.next.date) + ', ' : ''}losing ${perWeek(a.rate)}`;
+  }
+  return `<div class="figs">`
+    + fig('Latest', fmtBar(lt.bar), `${lt.topUp ? 'after top-up, ' : ''}${lt.hot ? 'hot' : 'cold'}, ${fmtDay(lt.date)}`)
+    + fig('Since top-up', up ? Math.round(dayDiff(up.date, today)) + ' days' : '—', up ? `to ${fmtBar(up.refilledTo)} on ${fmtDay(up.date)}` : 'No top-ups logged')
+    + fig('Next top-up', nextVal, nextSub)
+    + `</div>`;
+}
+
+function renderPressureCard() {
+  const body = document.getElementById('pr-body');
+  if (!body) return;
+  const badge = document.getElementById('pr-badge'), a = pressureAnalysis();
+  if (!a) {
+    badge.innerHTML = '';
+    body.innerHTML = `<div class="hint" style="margin:0">Log the boiler's water pressure on the <a href="#" style="color:var(--blue)" onclick="switchTab('boiler');return false">Boiler log</a> page to track water loss and top-ups.</div>`;
+    return;
+  }
+  const s = pressureStatus(a);
+  badge.innerHTML = `<span class="badge b-${s.cls}">${s.text}</span>`;
+  body.innerHTML = pressureFigsHtml(a) + (a.trend ? `<div class="hint" style="margin:0">${pressureTrendText(a.trend)}</div>` : '');
+}
+
+function renderPressure() {
+  const sumEl = document.getElementById('p-summary');
+  if (!sumEl) return;
+  const st = state.settings, a = pressureAnalysis();
+  const listEl = document.getElementById('pressure-list'), strEl = document.getElementById('p-stretches');
+  const badge = document.getElementById('p-badge');
+  if (charts.pres) { charts.pres.destroy(); charts.pres = null; }
+  if (!a) {
+    badge.innerHTML = ''; strEl.innerHTML = '';
+    sumEl.innerHTML = `<div class="hint">Log a reading every few days, ideally cold, and every top-up. The loss rate and next top-up date appear once there are two cold readings at least 3 days apart.</div>`;
+    listEl.innerHTML = emptyMsg('No pressure entries yet.');
+    return;
+  }
+  const s = pressureStatus(a);
+  badge.innerHTML = `<span class="badge b-${s.cls}">${s.text}</span>`;
+  const notes = [];
+  if (a.trend) notes.push(pressureTrendText(a.trend));
+  else if (a.rate != null) notes.push(`Losing <strong>${perWeek(a.rate)}</strong>, ${a.rateFrom}. Log a few more stretches between top-ups to see whether that is changing.`);
+  if (a.avgGap != null) notes.push(`On average <strong>${Math.round(a.avgGap)} days</strong> between top-ups over ${a.topUps.length} top-ups.`);
+  if (a.latest.hot && a.latest.bar >= st.pressureMax) notes.push(`The latest reading was taken hot. Check it again cold before letting water out.`);
+  sumEl.innerHTML = pressureFigsHtml(a) + (notes.length ? `<div class="hint">${notes.join(' ')}</div>` : '');
+
+  // Loss rate for each stretch between top-ups.
+  const shown = a.stretches.filter(x => x.rate != null || !x.open);
+  strEl.innerHTML = a.topUps.length && shown.length
+    ? `<div class="kd-label" style="margin-bottom:2px">Loss between top-ups</div>` + [...shown].reverse().map(x => listRow(
+        `${fmtDay(x.start)} → ${x.open ? 'now' : fmtDay(x.end)}`,
+        `${Math.round(dayDiff(x.start, x.end))} days, ${x.cold.length} cold reading${x.cold.length === 1 ? '' : 's'}`,
+        x.rate != null ? perWeek(x.rate) : '—', x.open ? 'current' : (x.rate == null ? 'too few cold readings' : ''))).join('')
+    : '';
+
+  listEl.innerHTML = [...state.pressure].reverse().map(p => {
+    const low = p.bar <= st.pressureMin, high = !p.hot && (p.refilledTo ?? p.bar) >= st.pressureMax;
+    const val = p.refilledTo != null ? `${p.bar.toFixed(2)} → ${fmtBar(p.refilledTo)}` : fmtBar(p.bar);
+    return listRow(`${fmtDate(p.date)}${p.refilledTo != null ? '<span class="badge b-ok" style="margin-left:6px">Top-up</span>' : ''}`,
+      p.note ? esc(p.note) : '',
+      `<span class="${low || high ? 'bad-text' : ''}">${val}</span>`, p.hot ? 'hot' : 'cold',
+      `<button class="btn-del" onclick="deletePressure('${p.id}')">Delete</button>`);
+  }).join('');
+
+  renderPressureChart(a);
+}
+
+// Sawtooth of pressure over time: each top-up is a vertical jump at its date.
+function renderPressureChart(a) {
+  const canvas = document.getElementById('pChart');
+  const st = state.settings, pal = P(), { textCol, gridCol } = chartColors();
+  const pts = [];
+  state.pressure.forEach(p => {
+    pts.push({ x: dayNum(p.date), y: p.bar, p, kind: p.refilledTo != null ? 'before' : 'reading' });
+    if (p.refilledTo != null) pts.push({ x: dayNum(p.date), y: p.refilledTo, p, kind: 'after' });
+  });
+  const ups = pts.filter(q => q.kind === 'after');
+  const today = dayNum(pToday());
+  const xMin = pts[0].x - 1;
+  let xMax = Math.max(pts[pts.length - 1].x, today) + 1;
+  // Dashed projection from the latest cold reading to the expected top-up, if within ~4 months.
+  let proj = null;
+  if (a.next?.from && dayNum(a.next.date) - today <= 120) {
+    proj = [{ x: dayNum(a.next.from.date), y: a.next.from.bar }, { x: dayNum(a.next.date), y: st.pressureMin }];
+    xMax = Math.max(xMax, proj[1].x + 1);
+  }
+  const ys = pts.map(q => q.y);
+  const yMin = Math.max(0, Math.floor((Math.min(st.pressureMin, ...ys) - 0.3) * 10) / 10);
+  const yMax = Math.ceil((Math.max(st.pressureMax, ...ys) + 0.2) * 10) / 10;
+  const flat = (y, extra) => ({ type: 'line', data: [{ x: xMin, y }, { x: xMax, y }], pointRadius: 0, ...extra });
+  const datasets = [
+    { label: 'Pressure', data: pts, borderColor: pal.blue, borderWidth: 2, tension: 0, order: 1,
+      pointRadius: pts.map(q => q.kind === 'after' ? 0 : 4),
+      pointBackgroundColor: pts.map(q => q.p.hot ? rgba(pal.blue, 0.25) : pal.blue),
+      pointBorderColor: pts.map(q => q.p.hot ? rgba(pal.blue, 0.6) : pal.blue) },
+    { type: 'scatter', label: 'Top-up', data: ups, pointStyle: 'triangle', pointRadius: 7, backgroundColor: pal.green, borderColor: pal.green, order: 0 },
+    flat(st.pressureTarget - 0.15, { label: 'Target band', borderWidth: 0, fill: false }),
+    flat(st.pressureTarget + 0.15, { label: 'Target band', borderWidth: 0, fill: '-1', backgroundColor: rgba(pal.green, 0.12) }),
+    flat(st.pressureMin, { label: 'Top-up level', borderColor: pal.amber, borderDash: [4, 3], borderWidth: 1 }),
+    flat(st.pressureMax, { label: 'Too high', borderColor: pal.red, borderDash: [4, 3], borderWidth: 1 })
+  ];
+  if (proj) datasets.push({ label: 'Projection', data: proj, borderColor: pal.faint, borderDash: [2, 4], borderWidth: 1.5, pointRadius: 0 });
+  charts.pres = new Chart(canvas, { type: 'line', data: { datasets },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: {
+        filter: c => c.dataset.label === 'Top-up' || (c.dataset.label === 'Pressure' && c.raw.kind !== 'after'),
+        callbacks: {
+          title: items => items.length ? fmtDate(items[0].raw.p.date) : '',
+          label: c => c.raw.kind === 'after' ? `Topped up to ${fmtBar(c.raw.y)}`
+            : `${fmtBar(c.raw.y)}, ${c.raw.p.hot ? 'hot' : 'cold'}${c.raw.kind === 'before' ? ', before top-up' : ''}`,
+          afterBody: items => items.length && items[0].raw.p.note ? items[0].raw.p.note : '' } } },
+      scales: {
+        x: { type: 'linear', min: xMin, max: xMax, ticks: { color: textCol, font: { size: 11 }, maxTicksLimit: 7, callback: v => fmtDay(dayStr(v)) }, grid: { color: gridCol } },
+        y: { min: yMin, max: yMax, title: { display: true, text: 'bar', color: textCol, font: { size: 11 } }, ticks: { color: textCol, font: { size: 11 }, callback: v => v.toFixed(1) }, grid: { color: gridCol } } } } });
+}
+
+// Pressure logged nearest a date, within a week either side.
+function pressureNear(date) {
+  let best = null;
+  for (const p of state.pressure) {
+    const off = dayDiff(date, p.date), d = Math.abs(off);
+    if (d <= 7 && (!best || d < best.d)) best = { p, d, off };
+  }
+  return best;
+}
+
+function renderHistory() {
+  const el = document.getElementById('history-list');
+  const readings = [...state.readings].reverse();
+  if (!readings.length) { el.innerHTML = emptyMsg('No readings yet. Use the + button to log one.'); return; }
+  el.innerHTML = readings.map(r => {
+    const L  = Math.round(r.level / 100 * state.settings.capacity);
+    const wx = wxCache ? wxForPeriod(r.date, r.date) : null;
+    const sub = [r.note ? esc(r.note) : null, wx ? `${wx.avgTemp.toFixed(1)}°C, ${wx.avgHDD.toFixed(1)} HDD` : null].filter(Boolean).join('<br>');
+    return listRow(fmtDate(r.date), sub, `${r.level}%`, `${L} L`, `<button class="btn-del" onclick="deleteReading('${r.id}')">Delete</button>`);
+  }).join('');
+}
+
+// ── STARTUP ──────────────────────────────────────────────────────────
+
+(async () => {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) handleSignedIn(session.user);
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN')  handleSignedIn(session.user);
+    if (event === 'SIGNED_OUT') handleSignedOut();
+  });
+})();
+</script>
+</body>
+</html>
