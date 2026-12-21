@@ -46,6 +46,10 @@ supabase/
     assistant/index.ts     # narrow write API for the Telegram assistant
 n8n/
   lpg-telegram-assistant.json  # importable n8n workflow (Telegram bot → Claude → Supabase)
+landing/
+  index.html               # marketing landing page (links to ../index.html)
+  img/                     # screenshots used by the landing page (light and dark)
+  tools/capture.mjs        # regenerates the screenshots from the real app with sample data
 ```
 
 ## Data model
@@ -114,6 +118,18 @@ On **Boiler log → Log system pressure**:
 - **Trend:** the latest stretch's rate against the average of up to three stretches before it. More than 25% faster reads *Losing faster*, more than 25% slower reads *Losing slower*, and anything in between reads *Steady*.
 - **Status:** red (*Top up now*) at or below the top-up level, or at or above the too-high level when read cold. Amber within 0.2 bar of the top-up level or 7 days of the next top-up, or when it reads high while hot. Green otherwise.
 - **Faults:** each fault in the boiler log shows the pressure logged closest to it, within 7 days either side. The fault summary counts how many of those were at or below the top-up level.
+
+## Landing page
+
+`landing/index.html` is a static marketing page. Deploy it next to the app; its "Open the app" buttons link to `../index.html`.
+
+The screenshots in `landing/img/` come from the real app, filled with sample data. `landing/tools/capture.mjs` loads `index.html` with a stubbed Supabase client and synthetic weather, so it never touches a real database. To regenerate them after a UI change:
+
+```sh
+node landing/tools/capture.mjs   # needs Playwright with Chromium, and Python with Pillow for the WebP step
+```
+
+If the machine can't reach the CDNs, set `VENDOR` to a folder where `chart.js@4.4.1`, `@fontsource/bricolage-grotesque` and `@fontsource/instrument-sans` are installed with npm.
 
 ## Assumptions and constants
 
