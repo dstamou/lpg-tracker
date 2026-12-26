@@ -70,9 +70,16 @@ header .btn{min-height:42px;padding:0 16px;font-size:15px}
 .browser{border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 30px 60px -20px rgba(5,15,40,.55),0 0 0 1px rgba(255,255,255,.18)}
 .browser .bar{display:flex;gap:6px;padding:10px 14px;background:light-dark(#E8ECF1,#1B2737)}
 .browser .bar i{width:10px;height:10px;border-radius:50%;background:light-dark(#C3CBD5,#33445B)}
-.phone{position:absolute;right:-2%;bottom:0;width:28%;border-radius:28px;padding:7px;background:#0B111A;box-shadow:0 24px 50px -12px rgba(5,15,40,.6)}
-.phone img{border-radius:22px}
-@media (max-width:900px){.hero-grid{grid-template-columns:minmax(0,1fr)}.phone{width:32%;right:0}}
+.phone{position:absolute;right:-2%;bottom:0;width:26%;box-shadow:0 24px 50px -12px rgba(5,15,40,.6)}
+@media (max-width:900px){.hero-grid{grid-template-columns:minmax(0,1fr)}.phone{width:30%;right:0}}
+/* Phone frame. The screen is a real 390×844 iPhone screen (19.5:9): a 47pt status
+   bar drawn here plus a 390×797 screenshot. Sizes in cqw scale with the frame. */
+.phone,.phones figure{padding:1.8%;background:#0B111A;border-radius:14% / 6.5%}
+.scr{container-type:inline-size;overflow:hidden;border-radius:12.3% / 5.7%}
+.sb{position:relative;height:12.05cqw;display:flex;align-items:center;justify-content:space-between;padding:1cqw 7cqw 0 10cqw;
+  background:light-dark(#EDF0F3,#0D141E);color:light-dark(#15202E,#E7ECF2);font:600 4.1cqw/1 var(--text)}
+.sb::after{content:"";position:absolute;left:50%;top:2.6cqw;width:31cqw;height:9.2cqw;transform:translateX(-50%);background:#000;border-radius:5cqw}
+.sb svg{height:3.1cqw;width:auto}
 
 /* strip */
 .strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px 28px}
@@ -128,8 +135,7 @@ header .btn{min-height:42px;padding:0 16px;font-size:15px}
 
 /* phones */
 .phones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,3vw,40px);margin-top:48px;align-items:start}
-.phones figure{border-radius:30px;padding:7px;background:#0B111A;box-shadow:0 20px 40px -18px rgba(13,30,60,.5)}
-.phones img{border-radius:24px}
+.phones figure{box-shadow:0 20px 40px -18px rgba(13,30,60,.5)}
 .phones figcaption{color:var(--muted);font-size:15px;text-align:center;margin-top:14px}
 .phones > div:nth-child(2){margin-top:40px}
 @media (max-width:600px){.phones{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.phones > div:nth-child(3){display:none}.phones > div:nth-child(2){margin-top:24px}}
@@ -151,6 +157,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="logo" viewBox="0 0 32 32"><rect x="3" y="11" width="26" height="15" rx="7.5" fill="currentColor"/><rect x="12" y="6" width="8" height="6" rx="2" fill="currentColor"/><rect x="6" y="15" width="12" height="3" rx="1.5" fill="#E8A317"/></symbol>
+  <symbol id="sbi" viewBox="0 0 68 12"><g fill="currentColor"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="4.5" y="5.6" width="3" height="6.4" rx=".8"/><rect x="9" y="3" width="3" height="9" rx=".8"/><rect x="13.5" y="0" width="3" height="12" rx=".8"/><path d="M31 11.8l2.3-2.7a3.5 3.5 0 0 0-4.6 0z"/><rect x="46.5" y="2.5" width="16" height="7" rx="1.6"/></g><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M26.6 6.6a6.8 6.8 0 0 1 8.8 0"/><path d="M23.9 3.6a10.8 10.8 0 0 1 14.2 0"/></g><rect x="44.5" y=".5" width="20" height="11" rx="3" fill="none" stroke="currentColor" opacity=".4"/><rect x="66" y="4" width="1.6" height="4" rx=".7" fill="currentColor" opacity=".4"/></symbol>
 </svg>
 
 <header>
@@ -186,10 +193,11 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
         <img class="lt" src="landing/img/app.webp" width="1360" height="860" alt="LPG Tank Tracker dashboard: tank gauge at 39%, runs out in 16 days, order by Dec 22, daily use and pressure card">
         <img class="dk" src="landing/img/app-dark.webp" width="1360" height="860" alt="LPG Tank Tracker dashboard in dark mode" loading="lazy">
       </div>
-      <div class="phone">
-        <img class="lt" src="landing/img/mobile-dashboard.webp" width="390" height="664" alt="The dashboard on a phone">
-        <img class="dk" src="landing/img/mobile-dashboard-dark.webp" width="390" height="664" alt="The dashboard on a phone in dark mode" loading="lazy">
-      </div>
+      <div class="phone"><div class="scr">
+        <div class="sb"><span>9:41</span><svg aria-hidden="true"><use href="#sbi"/></svg></div>
+        <img class="lt" src="landing/img/mobile-dashboard.webp" width="390" height="797" alt="The dashboard on a phone">
+        <img class="dk" src="landing/img/mobile-dashboard-dark.webp" width="390" height="797" alt="The dashboard on a phone in dark mode" loading="lazy">
+      </div></div>
     </div>
   </div>
 </section>
@@ -386,18 +394,21 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
     <h2>Made for the phone in your pocket</h2>
     <p class="lede">Log a reading standing next to the tank. The app works on any phone or desktop browser, in light or dark mode, with nothing to install.</p>
     <div class="phones">
-      <div><figure>
-        <img class="lt" src="landing/img/mobile-dashboard.webp" width="390" height="664" alt="Dashboard on a phone" loading="lazy">
-        <img class="dk" src="landing/img/mobile-dashboard-dark.webp" width="390" height="664" alt="Dashboard on a phone, dark mode" loading="lazy">
-      </figure><figcaption>Your tank at a glance</figcaption></div>
-      <div><figure>
-        <img class="lt" src="landing/img/mobile-log.webp" width="390" height="664" alt="Log a reading form on a phone" loading="lazy">
-        <img class="dk" src="landing/img/mobile-log-dark.webp" width="390" height="664" alt="Log a reading form on a phone, dark mode" loading="lazy">
-      </figure><figcaption>Log a reading in seconds</figcaption></div>
-      <div><figure>
-        <img class="lt" src="landing/img/mobile-boiler.webp" width="390" height="664" alt="Boiler log on a phone" loading="lazy">
-        <img class="dk" src="landing/img/mobile-boiler-dark.webp" width="390" height="664" alt="Boiler log on a phone, dark mode" loading="lazy">
-      </figure><figcaption>Boiler faults and pressure</figcaption></div>
+      <div><figure><div class="scr">
+        <div class="sb"><span>9:41</span><svg aria-hidden="true"><use href="#sbi"/></svg></div>
+        <img class="lt" src="landing/img/mobile-dashboard.webp" width="390" height="797" alt="Dashboard on a phone" loading="lazy">
+        <img class="dk" src="landing/img/mobile-dashboard-dark.webp" width="390" height="797" alt="Dashboard on a phone, dark mode" loading="lazy">
+      </div></figure><figcaption>Your tank at a glance</figcaption></div>
+      <div><figure><div class="scr">
+        <div class="sb"><span>9:41</span><svg aria-hidden="true"><use href="#sbi"/></svg></div>
+        <img class="lt" src="landing/img/mobile-log.webp" width="390" height="797" alt="Log a reading form on a phone" loading="lazy">
+        <img class="dk" src="landing/img/mobile-log-dark.webp" width="390" height="797" alt="Log a reading form on a phone, dark mode" loading="lazy">
+      </div></figure><figcaption>Log a reading in seconds</figcaption></div>
+      <div><figure><div class="scr">
+        <div class="sb"><span>9:41</span><svg aria-hidden="true"><use href="#sbi"/></svg></div>
+        <img class="lt" src="landing/img/mobile-boiler.webp" width="390" height="797" alt="Boiler log on a phone" loading="lazy">
+        <img class="dk" src="landing/img/mobile-boiler-dark.webp" width="390" height="797" alt="Boiler log on a phone, dark mode" loading="lazy">
+      </div></figure><figcaption>Boiler faults and pressure</figcaption></div>
     </div>
   </div>
 </section>

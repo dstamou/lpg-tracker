@@ -132,6 +132,8 @@ The screenshots come from the real app, filled with sample data. `landing/tools/
 node landing/tools/capture.mjs   # needs Playwright with Chromium, and Python with Pillow for the WebP step
 ```
 
+The sample data and the page's clock are pinned to 21 Dec 2026, so every screenshot shows the same moment. Set `CAPTURE_DATE=YYYY-MM-DD` to pick another day. Phone shots are 390×797 (an iPhone screen minus the status bar, which the landing page draws), so the framed screen is a true 390×844.
+
 If the machine can't reach the CDNs, set `VENDOR` to a folder where `chart.js@4.4.1`, `@fontsource/bricolage-grotesque` and `@fontsource/instrument-sans` are installed with npm.
 
 ## Assumptions and constants
