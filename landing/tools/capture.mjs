@@ -18,7 +18,9 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const iso = d => d.toISOString().slice(0, 10);
 const addDays = (s, n) => iso(new Date(Date.parse(s) + n * 864e5));
 const doy = s => (Date.parse(s) - Date.parse(s.slice(0, 4) + '-01-01')) / 864e5;
-const TODAY = iso(new Date());
+// Fixed "today" so every run, desktop and phone, shows the same moment and the same
+// numbers. The page's clock is frozen to it too (see page()). Override with CAPTURE_DATE.
+const TODAY = process.env.CAPTURE_DATE || '2026-12-21';
 const tempCache = {};
 function temps(s) {
   if (!tempCache[s]) {
@@ -142,6 +144,7 @@ async function page(browser, opts) {
     await p.route(/fonts\.local/, r => r.fulfill({ contentType: 'font/woff2', path: path.join(nm, '@fontsource', new URL(r.request().url()).pathname) }));
   }
   p.on('pageerror', e => console.error('pageerror:', e.message));
+  await p.clock.setFixedTime(new Date(TODAY + 'T09:00:00'));
   await p.goto(base);
   await p.waitForFunction(() => document.getElementById('wx-now')?.querySelector('.wx-pair'), null, { timeout: 20000 });
   await p.waitForTimeout(800);
@@ -194,8 +197,12 @@ try {
     await ctx.close();
   }
   if (!only || only === 'mobile') {
+    // The iPhone 13 preset's viewport (390×664) is Safari's visible area, which looks
+    // squat in a phone frame. Capture the full 390×844 screen minus the 47px status
+    // bar, which the landing page draws on top, so the framed screen is true 19.5:9.
+    const phone = { ...devices['iPhone 13'], viewport: { width: 390, height: 844 - 47 } };
     for (const scheme of ['light', 'dark']) {
-      const { ctx, p } = await page(browser, { ...devices['iPhone 13'], colorScheme: scheme });
+      const { ctx, p } = await page(browser, { ...phone, colorScheme: scheme });
       const sfx = scheme === 'dark' ? '-dark' : '';
       for (const t of ['dashboard', 'log', 'boiler']) { await tab(p, t); await shot(p, `mobile-${t}${sfx}`); }
       await ctx.close();
